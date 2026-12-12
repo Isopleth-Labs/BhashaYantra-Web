@@ -2,7 +2,7 @@
 
 BhashaYantra Web is a browser-based typing and document workstation for Indian languages. Practice in Arena, prepare for typing and stenography exams, convert between KrutiDev and Unicode, or work with documents and spreadsheets in Workstation.
 
-[Windows desktop edition](https://github.com/Isopleth-Labs/BhashaYantra) · [Architecture](docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)
+[Architecture](docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)
 
 Founded by [@amitkumar-bit](https://github.com/amitkumar-bit) and published by [Isopleth Labs](https://github.com/Isopleth-Labs). See [project credits](AUTHORS.md) for maintenance and contributor attribution.
 
@@ -51,4 +51,4 @@ The original code listed in the licence inventory uses Apache-2.0. Workstation a
 
 ## Windows desktop edition
 
-The [desktop repository](https://github.com/Isopleth-Labs/BhashaYantra) covers the Windows application, including Hindi typing, KrutiDev conversion, practice, and stenography. Use that repository for Windows-specific documentation and issues.
+The Windows application is maintained separately. This repository is the public home for BhashaYantra Web. For account, licence, and Windows support, see [Support](SUPPORT.md).
