@@ -1,0 +1,99 @@
+project_id = "bhashayantra-web-local"
+
+[api]
+enabled = true
+port = 55321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 55322
+shadow_port = 55320
+major_version = 17
+
+[studio]
+enabled = true
+port = 55323
+
+[local_smtp]
+enabled = true
+port = 55324
+smtp_port = 55325
+pop3_port = 55326
+
+[analytics]
+enabled = true
+port = 55327
+vector_port = 55328
+
+[edge_runtime]
+enabled = true
+inspector_port = 8583
+
+[auth]
+enabled = true
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:1420", "http://127.0.0.1:1420"]
+jwt_expiry = 3600
+enable_signup = true
+minimum_password_length = 8
+
+[auth.email]
+enable_confirmations = true
+double_confirm_changes = true
+secure_password_change = true
+otp_expiry = 300
+otp_length = 6
+
+[auth.email.template.confirmation]
+subject = "{{ .Token }} is your BhashaYantra verification code"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.magic_link]
+subject = "{{ .Token }} is your BhashaYantra sign-in code"
+content_path = "./supabase/templates/passwordless.html"
+
+[auth.hook.custom_access_token]
+enabled = true
+uri = "pg-functions://postgres/public/custom_access_token_hook"
+
+[storage]
+enabled = true
+file_size_limit = "25MiB"
+
+[functions.login-with-username]
+verify_jwt = false
+
+[functions.account-me]
+verify_jwt = true
+
+[functions.register-device]
+verify_jwt = true
+
+[functions.translate-text]
+verify_jwt = true
+
+[functions.request-email-otp]
+verify_jwt = false
+
+[functions.verify-email-otp]
+verify_jwt = false
+
+[functions.create-payment-link]
+verify_jwt = true
+
+[functions.payment-status]
+verify_jwt = true
+
+[functions.razorpay-webhook]
+verify_jwt = false
+
+# Preserve the existing hosted cron route's header-secret authentication.
+[functions.keep-alive]
+verify_jwt = false
+
+# Private scheduled maintenance: dedicated high-entropy server header required.
+[functions.email-health]
+verify_jwt = false
+

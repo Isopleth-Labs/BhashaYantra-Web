@@ -1,0 +1,13 @@
+name: Documentation issue
+description: Report unclear or incorrect documentation
+body:
+  - type: markdown
+    attributes:
+      value: Use synthetic data. Contact Isopleth Labs privately about vulnerabilities or account details.
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Include the page, affected section, and suggested clarification.
+    validations:
+      required: true

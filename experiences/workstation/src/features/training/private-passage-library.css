@@ -1,0 +1,37 @@
+.private-passage-library { margin-block: 24px; padding: clamp(16px, 2vw, 24px); border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--foreground); }
+.private-passage-library .private-library-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.private-passage-library .private-library-heading > div { max-width: 68ch; }
+.private-passage-library .private-library-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--primary); }
+.private-passage-library h2 { margin: 6px 0 8px; font-size: clamp(20px, 1.6vw, 25px); font-weight: 600; line-height: 1.25; }
+.private-passage-library h3 { margin: 0; font-size: 16px; line-height: 1.4; font-weight: 600; }
+.private-passage-library p { margin: 0; font-size: 14px; line-height: 1.6; color: var(--muted-foreground); }
+.private-passage-library .private-library-layout { margin-block: 14px; font-size: 13px; }
+.private-passage-library .private-library-session-copy { display: grid; justify-items: start; gap: 8px; margin-block: 14px; }
+.private-passage-library .private-library-session-copy p { font-size: 13px; }
+.private-passage-library .private-library-session-copy > .app-button { max-width: 100%; height: auto; min-height: 32px; white-space: normal; text-align: left; }
+.private-passage-library .private-library-session-copy .app-button-content { min-width: 0; white-space: normal; }
+.private-passage-library .private-library-warning, .private-passage-library .private-library-status { margin-block: 12px; padding: 12px 14px; border-radius: 9px; background: var(--surface-muted); }
+.private-passage-library .private-library-warning { border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--border)); color: var(--foreground); }
+.private-passage-library .private-library-status { border-left: 3px solid var(--primary); }
+.private-passage-library .private-library-editor { margin-block: 18px; padding: 18px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-muted); }
+.private-passage-library .private-library-editor-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.private-passage-library label { display: grid; gap: 7px; margin-block: 12px; font-size: 13px; font-weight: 600; }
+.private-passage-library input, .private-passage-library textarea { box-sizing: border-box; width: 100%; min-width: 0; padding: 11px 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--foreground); font: inherit; font-size: 15px; font-weight: 400; }
+.private-passage-library textarea { resize: vertical; min-height: 145px; line-height: 1.7; }
+.private-passage-library input:focus-visible, .private-passage-library textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.private-passage-library .private-library-file { display: none; }
+.private-passage-library .private-library-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.private-passage-library .private-library-actions svg { width: 15px; height: 15px; }
+.private-passage-library .private-library-meta { margin: 8px 0 14px; font-size: 12px; }
+.private-passage-library .private-library-list { display: grid; gap: 10px; }
+.private-passage-library .private-library-item { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-top: 1px solid var(--border); }
+.private-passage-library .private-library-item > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.private-passage-library .private-library-item p { margin-top: 4px; font-size: 12px; }
+.private-passage-library .private-library-empty { padding-block: 10px; }
+.private-passage-library .private-library-confirm { margin-top: 16px; padding: 16px; border: 1px solid var(--border-strong); border-radius: 10px; }
+.private-passage-library .private-library-confirm .private-library-actions { margin-top: 12px; }
+@media (max-width: 680px) {
+  .private-passage-library .private-library-heading, .private-passage-library .private-library-item { align-items: stretch; flex-direction: column; }
+  .private-passage-library .private-library-heading > .app-button { align-self: flex-start; }
+  .private-passage-library .private-library-editor { padding: 12px; }
+}

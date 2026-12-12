@@ -1,0 +1,13 @@
+name: Bug report
+description: Report reproducible application behavior
+body:
+  - type: markdown
+    attributes:
+      value: Use synthetic data. Contact Isopleth Labs privately about vulnerabilities or account details.
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Steps, expected and actual behavior, version, browser, and a synthetic example.
+    validations:
+      required: true

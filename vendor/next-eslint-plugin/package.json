@@ -1,0 +1,20 @@
+{
+  "name": "@next/eslint-plugin-next",
+  "version": "16.3.6-bhashayantra.1",
+  "description": "Private Next 16.3.6 lint fork replacing the unpatched braces dependency chain",
+  "private": true,
+  "type": "commonjs",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "license": "MIT",
+  "files": [
+    "lib",
+    "LICENSE.txt",
+    "PROVENANCE.md",
+    "upstream-sha256.json"
+  ],
+  "dependencies": {
+    "@eslint-community/eslint-utils": "4.9.1",
+    "tinyglobby": "0.2.17"
+  }
+}

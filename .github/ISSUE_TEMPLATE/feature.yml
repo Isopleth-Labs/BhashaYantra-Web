@@ -1,0 +1,13 @@
+name: Feature request
+description: Propose a user-facing improvement
+body:
+  - type: markdown
+    attributes:
+      value: Use synthetic data. Contact Isopleth Labs privately about vulnerabilities or account details.
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Describe the user problem, current workflow and expected behavior.
+    validations:
+      required: true

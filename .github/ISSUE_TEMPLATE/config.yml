@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Private security reporting
+    url: https://github.com/Isopleth-Labs/BhashaYantra-Web/security/advisories/new
+    about: Send security findings directly to the maintainers.
+  - name: Account and licence support
+    url: https://bhashayantra.isoplethlabs.workers.dev/support
+    about: Use support for account, payment, licence and device questions.

@@ -1,0 +1,58 @@
+.ahc-paired-rehearsal {
+  display: grid;
+  gap: 1rem;
+  margin-inline: auto;
+  max-width: 70rem;
+}
+
+.ahc-rehearsal-entry,
+.ahc-complete-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.ahc-rehearsal-entry {
+  padding-block: 0.75rem;
+}
+
+.ahc-rehearsal-entry p {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+.ahc-rehearsal-entry button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
+}
+
+.ahc-paired-rehearsal :where(.ahc-rehearsal-card, .ahc-result-card) {
+  min-width: 0;
+  padding: clamp(1rem, 3vw, 1.75rem);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+}
+
+.ahc-thresholds {
+  width: 100%;
+  border-collapse: collapse;
+  margin-block: 0.75rem;
+}
+
+.ahc-thresholds caption { text-align: start; font-weight: 600; }
+.ahc-thresholds :where(th, td) { text-align: start; padding: 0.55rem 0.4rem; border-bottom: 1px solid var(--border); }
+.ahc-order-choice { display: flex; flex-wrap: wrap; gap: 0.4rem 1.5rem; margin-block: 1.25rem 0.5rem; }
+.ahc-order-choice label { display: flex; align-items: center; gap: 0.4rem; min-height: 2.75rem; }
+.ahc-stage-list { display: flex; flex-wrap: wrap; gap: 0.5rem 2rem; margin: 0; padding-inline-start: 1.25rem; }
+.ahc-stage-list [aria-current] { font-weight: 700; }
+.ahc-paired-rehearsal h1:focus-visible { outline-offset: 0.25rem; }
+.ahc-session-reference, .ahc-transcript { overflow-wrap: anywhere; }
+.ahc-report-values { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 0.75rem; }
+.ahc-report-values dd { margin-inline-start: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ahc-transcript h3 { margin-block-start: 1rem; }
+.ahc-transcript p { white-space: pre-wrap; }
+.ahc-rule-links { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
+.ahc-rule-links a { text-decoration: underline; text-underline-offset: 0.18em; }

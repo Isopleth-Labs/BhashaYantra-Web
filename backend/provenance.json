@@ -1,0 +1,245 @@
+{
+  "version": 1,
+  "sourceRef": "a572ee0670ea9904ae1ab0654656505fb8221105",
+  "sourceState": "reviewed local working tree",
+  "hashEncoding": "utf8-lf",
+  "notes": [
+    "Source selection is reviewed against backend-source-policy.mjs; no environment values, database rows or linked CLI state are imported.",
+    "sourceSha256 records original bytes; importedSha256 records UTF-8 with CRLF normalized to LF so checkouts remain portable.",
+    "Historical SQL is preserved. Local Supabase project naming, ports and browser redirects are adapted in config.toml without changing hosted services.",
+    "Hashes cover the reviewed local export. The 15 TS function/helper files and the new registration body were independently matched to hosted source after the 12 November release; local legacy migration filenames do not equal hosted historical IDs.",
+    "Seven fixed web-authored authorization, maintenance and Brevo transport paths have no original-source hash. Historical source SQL remains unchanged; newer server source requires its own release receipt.",
+    "Reviewed backend hardening bounds streamed request bytes and read time, validates central limiter responses and adds provider/SDK request deadlines. Provider secrets remain in existing server configuration.",
+    "The legacy keep-alive handler loads its SHA-256 verifier from server-only configuration before limiter or database I/O.",
+    "Arena room and Realtime authorization SQL was authored for this feature branch and tested in an isolated local Supabase project.",
+    "Aegis local source review updated bounded request reading, CORS cache variance and OTP cache validation. Hosted source was not changed.",
+    "V2 beta preparation added a server-configured single HTTPS origin and moved registration and translation input validation ahead of account-service calls."
+  ],
+  "files": [
+    {
+      "path": "LICENSE.md",
+      "sourceSha256": "d8d1f09e035ff4fa5567b53e6e82c87da226c3f345014cae25787d1fea5e64e0",
+      "importedSha256": "d8d1f09e035ff4fa5567b53e6e82c87da226c3f345014cae25787d1fea5e64e0"
+    },
+    {
+      "path": "supabase/config.toml",
+      "sourceSha256": "4954fe9438c2c9238478a55e0f7f41f9248b2d03f98fec52544d5b94a6b087a9",
+      "importedSha256": "8cd6bb4325dfa4af4e6bec0fed8f70c8b6c09b1e8313e2dc8da65f3e8fd79ce4"
+    },
+    {
+      "path": "supabase/functions/_shared/authorization.ts",
+      "sourceSha256": null,
+      "importedSha256": "72e7bff51140802c8ab1a95507ab0647e603ae04c7617ed5fe93a3d512e4def8"
+    },
+    {
+      "path": "supabase/functions/_shared/brevo-transport.ts",
+      "sourceSha256": null,
+      "importedSha256": "53e0959c28482e7e2633be06ffd271f20cc442d6792bdea6f9dee8beed605dd9"
+    },
+    {
+      "path": "supabase/functions/_shared/otp-cache.ts",
+      "sourceSha256": "5838bd58dc41753c22af1a0f8ce63c3cf02277950a1e19ba7b30c47961d24efa",
+      "importedSha256": "17247d83f10d38930556ccf4263c082ad78d63ffa967c59343dc52f192da7ccd"
+    },
+    {
+      "path": "supabase/functions/_shared/payment.ts",
+      "sourceSha256": "70b24152a1b60291243b40c8acda64ac3e63ae7c431a661334c30ba7a31f50c9",
+      "importedSha256": "f3377467cdccf90488e4b8e092de5aa1e22c471a6cd8477fda1a6acf209b0f50"
+    },
+    {
+      "path": "supabase/functions/_shared/rate-limit.ts",
+      "sourceSha256": "fb5050737ba46c5a83cce2bbc3c64db0d4f46ecfd639a10ee411e35e7a553ae6",
+      "importedSha256": "7f2be9b74f406b22e7e17bbac733ef574109aeb213a144003a41906e92e464d9"
+    },
+    {
+      "path": "supabase/functions/_shared/security.ts",
+      "sourceSha256": "fdd2d1e815b2610e5e52a25afbc96f11dac2459636f38517462ba14a192005b1",
+      "importedSha256": "81c7bf6a1617e9462559172f4c9a7e6d974cae281baff882ddcebac5317e1370"
+    },
+    {
+      "path": "supabase/functions/account-me/index.ts",
+      "sourceSha256": "dab5a5231a091b2fd961f1d426cb365fcfd8b1daa972932fe44964efedc54ad0",
+      "importedSha256": "c95a7ae570efadebe61ce9e399138fbfd198c13e047763b63c7722605541a700"
+    },
+    {
+      "path": "supabase/functions/create-payment-link/index.ts",
+      "sourceSha256": "2ebad6d5fde1572def4c4d4618994e6567dac6c9712d69f4275a39e5ba485548",
+      "importedSha256": "077bd221862b31907c6d9a937dfacd430f619de800185c393a0171972ce70c6a"
+    },
+    {
+      "path": "supabase/functions/email-health/index.ts",
+      "sourceSha256": null,
+      "importedSha256": "5dc0db9dc7eb31a12a7cc89133807dfa1ef20eff9d6723068e3a7bdd3edb323b"
+    },
+    {
+      "path": "supabase/functions/keep-alive/index.ts",
+      "sourceSha256": "5fef0f94af792a42bd94ddf49a67b54c39c10cfb10e56755ac3b1bcbbc4db869",
+      "importedSha256": "ccb523045a6f17f02d98a055c7f9888cc41819a74fe5d432e580f52fb4433154"
+    },
+    {
+      "path": "supabase/functions/login-with-username/index.ts",
+      "sourceSha256": "c985431bd56dd9fd330a0b0b1d51e509cb8820214d9b0253b3ac486996fad46d",
+      "importedSha256": "c985431bd56dd9fd330a0b0b1d51e509cb8820214d9b0253b3ac486996fad46d"
+    },
+    {
+      "path": "supabase/functions/payment-status/index.ts",
+      "sourceSha256": "2c6cdc8b8fd3029a887bcdcbfab9c4b2fc717020abcedf26374d7baf7ddde67f",
+      "importedSha256": "6857e3b32846217f18899f2db37ba8fc38f9b5a0f42a2f121d000c0969914e94"
+    },
+    {
+      "path": "supabase/functions/razorpay-webhook/index.ts",
+      "sourceSha256": "3358a06af8e5e0f203460ef516ef0e4c6ef93f286c9ea56992b15248b4ae2c51",
+      "importedSha256": "4b84905d921ac1e7d2362cf5ab18caf6bacdeeda2f661f40fdf3896830209e6d"
+    },
+    {
+      "path": "supabase/functions/register-device/index.ts",
+      "sourceSha256": "650c7f4b945b0fd66e721e031c9e1965f11ef150aa655b73a91cebe45bd5dc78",
+      "importedSha256": "6430f8acbe522336ef6c1ba43dfe5379b273d2bbb0d701b4de1ab4a1e722fa0d"
+    },
+    {
+      "path": "supabase/functions/request-email-otp/index.ts",
+      "sourceSha256": "c4ac5d98cf28df972dadec0acf9ae871c309d354b06cd4406317e7e3b8c6d5a2",
+      "importedSha256": "9d107406501cad5c93d4650e0902062b293919a389c1c1231ff1c0eb2be8d464"
+    },
+    {
+      "path": "supabase/functions/translate-text/index.ts",
+      "sourceSha256": "f6aedc81a504f958414efa6ddd659ba09caf8fc3379453e10bc14404de7bdf2f",
+      "importedSha256": "f7a4d6ee7c53fa03a76e5e07daf7d72f246bfc45dbdd6843ea3af30086dbad08"
+    },
+    {
+      "path": "supabase/functions/verify-email-otp/index.ts",
+      "sourceSha256": "2d1124262103f3f654d6e5ac4dac7fde88774e5c8674824a8f35951cb5766200",
+      "importedSha256": "639848ab24c0ba1475feb9b07d46cb135010fb89f0416be7edd2613c75e1e319"
+    },
+    {
+      "path": "supabase/migrations/20260803092709_initial_schema.sql",
+      "sourceSha256": "9a211a26a11ed6d8a6f511b130fe5347a3c0d80782fdb8dd49a0d3f45043d9e9",
+      "importedSha256": "9a211a26a11ed6d8a6f511b130fe5347a3c0d80782fdb8dd49a0d3f45043d9e9"
+    },
+    {
+      "path": "supabase/migrations/20260803093000_auth_rls.sql",
+      "sourceSha256": "28ad53b9a026833b8dd19094d0587c689156bcc222767be92d63777d71430151",
+      "importedSha256": "28ad53b9a026833b8dd19094d0587c689156bcc222767be92d63777d71430151"
+    },
+    {
+      "path": "supabase/migrations/20260810141000_account_workspaces.sql",
+      "sourceSha256": "eb433cb3e46ae2c0833ebb637572f6d3d1e3b3583568d835d4850dec50634b6a",
+      "importedSha256": "eb433cb3e46ae2c0833ebb637572f6d3d1e3b3583568d835d4850dec50634b6a"
+    },
+    {
+      "path": "supabase/migrations/20260810175500_auth_workspace_roles.sql",
+      "sourceSha256": "66230182b83f209143dae8d963fefa5fbb25375701d43ec00db3537c03e2c1bc",
+      "importedSha256": "66230182b83f209143dae8d963fefa5fbb25375701d43ec00db3537c03e2c1bc"
+    },
+    {
+      "path": "supabase/migrations/20260811233000_jwt_trials_and_usernames.sql",
+      "sourceSha256": "9304d3786e36ac91550f72b105a27f519663bbe9b0f1f647fd22d0f8beaa123b",
+      "importedSha256": "9304d3786e36ac91550f72b105a27f519663bbe9b0f1f647fd22d0f8beaa123b"
+    },
+    {
+      "path": "supabase/migrations/20260812013000_device_licensing.sql",
+      "sourceSha256": "cf4969c13c79cf5f6fe3a2fb8ae1606caeb98bcc45de4c60a179a57cc77bbc79",
+      "importedSha256": "cf4969c13c79cf5f6fe3a2fb8ae1606caeb98bcc45de4c60a179a57cc77bbc79"
+    },
+    {
+      "path": "supabase/migrations/20260812023000_security_advisor_hardening.sql",
+      "sourceSha256": "a0f41a515967485fdf7f70d6921b7ab118aef8b8aebeaf95f3709375603b234a",
+      "importedSha256": "a0f41a515967485fdf7f70d6921b7ab118aef8b8aebeaf95f3709375603b234a"
+    },
+    {
+      "path": "supabase/migrations/20260813105019_security_contract_hardening.sql",
+      "sourceSha256": "26d3468a1e96143bb3c5af7502e5f00f05b084036e6e67f74c41a2fef4f3149f",
+      "importedSha256": "26d3468a1e96143bb3c5af7502e5f00f05b084036e6e67f74c41a2fef4f3149f"
+    },
+    {
+      "path": "supabase/migrations/20260813113054_retire_legacy_password_credentials.sql",
+      "sourceSha256": "926d4a94ea238b00526769877069142b409a443cefcb9e204ab397ab3929adfb",
+      "importedSha256": "926d4a94ea238b00526769877069142b409a443cefcb9e204ab397ab3929adfb"
+    },
+    {
+      "path": "supabase/migrations/20260813113159_remove_password_login_state.sql",
+      "sourceSha256": "2cc7a2f5949f822b75670aefdeba617e71260a81f642ce4167e593e8ef9123d4",
+      "importedSha256": "2cc7a2f5949f822b75670aefdeba617e71260a81f642ce4167e593e8ef9123d4"
+    },
+    {
+      "path": "supabase/migrations/20260813113337_enforce_passwordless_token_methods.sql",
+      "sourceSha256": "a4f85f30812d9cc2ce1dd97bb2b48273655d0175686f3d6ff3f74bc155e2b272",
+      "importedSha256": "a4f85f30812d9cc2ce1dd97bb2b48273655d0175686f3d6ff3f74bc155e2b272"
+    },
+    {
+      "path": "supabase/migrations/20260813144624_enable_password_and_otp_login.sql",
+      "sourceSha256": "69a5616523d4c9eeae7fb1fb9e4a9f7efa599c10569210b196fe2c6fd51d1dca",
+      "importedSha256": "69a5616523d4c9eeae7fb1fb9e4a9f7efa599c10569210b196fe2c6fd51d1dca"
+    },
+    {
+      "path": "supabase/migrations/20260822143000_razorpay_payment_links.sql",
+      "sourceSha256": "5d5673eb5dee2a8b99b7a001c4594497efdcf5a18f01f077ed4248a0d2377905",
+      "importedSha256": "5d5673eb5dee2a8b99b7a001c4594497efdcf5a18f01f077ed4248a0d2377905"
+    },
+    {
+      "path": "supabase/migrations/20260822183000_permanent_paid_entitlements.sql",
+      "sourceSha256": "421afa382d2d7d776938a6c44e57bb9f923da58d8868e9f98674b48a3dd44646",
+      "importedSha256": "421afa382d2d7d776938a6c44e57bb9f923da58d8868e9f98674b48a3dd44646"
+    },
+    {
+      "path": "supabase/migrations/20261107193000_fresh_entitlement_and_device_revocation.sql",
+      "sourceSha256": null,
+      "importedSha256": "cfe17e0d3e88b398b5df1d7e2f093196e4bbed747c3be184bcdc936dfece2af4"
+    },
+    {
+      "path": "supabase/migrations/20261113090000_email_provider_health.sql",
+      "sourceSha256": null,
+      "importedSha256": "d3c0ae82d45be9c20ecaa1bf439aa155cde6c1e115cc5652c7187acc62bfe1e8"
+    },
+    {
+      "path": "supabase/migrations/20261206160000_arena_private_rooms.sql",
+      "sourceSha256": null,
+      "importedSha256": "eb0c4840c4b2919f522c01d66be1fa578c866674dcab5ae74d9a514b2af2fc6d"
+    },
+    {
+      "path": "supabase/migrations/20261206170000_arena_challenge_agreement.sql",
+      "sourceSha256": null,
+      "importedSha256": "1931d54bdbe613d8425f32608b9b2438c931fbfda9e37b85ec4997d56852d8d4"
+    },
+    {
+      "path": "supabase/migrations/meta/_journal.json",
+      "sourceSha256": "26dc5a3e1e80dea53d208e6663ae6f33591408586a399029903adb2674c45155",
+      "importedSha256": "26dc5a3e1e80dea53d208e6663ae6f33591408586a399029903adb2674c45155"
+    },
+    {
+      "path": "supabase/migrations/meta/20260803092709_snapshot.json",
+      "sourceSha256": "ac41b2ade12182eef1d82a67bafc903e952fe64c8bb28ceb141fcfdf16c6aefb",
+      "importedSha256": "ac41b2ade12182eef1d82a67bafc903e952fe64c8bb28ceb141fcfdf16c6aefb"
+    },
+    {
+      "path": "supabase/templates/confirmation.html",
+      "sourceSha256": "16689a3563f76d9d9466430cbd86da8d1eb711bb7b33246ab574df787bcc03ab",
+      "importedSha256": "16689a3563f76d9d9466430cbd86da8d1eb711bb7b33246ab574df787bcc03ab"
+    },
+    {
+      "path": "supabase/templates/passwordless.html",
+      "sourceSha256": "2455048f2b76cb807f3204cfb632e95c271bfdbc7a9998e834c9f3bdbd34d3a6",
+      "importedSha256": "2455048f2b76cb807f3204cfb632e95c271bfdbc7a9998e834c9f3bdbd34d3a6"
+    },
+    {
+      "path": "supabase/tests/email-health.test.sql",
+      "sourceSha256": null,
+      "importedSha256": "15f5be99cd08c781ed7cea696c4ffa86e627e5da3489ae8bda2edaf0e91ff97e"
+    },
+    {
+      "path": "supabase/tests/fresh-authorization.test.sql",
+      "sourceSha256": null,
+      "importedSha256": "9daee027c10a28bedbd88d8bcb5fae16b2840ea752eef959302a6820a63e1f43"
+    },
+    {
+      "path": "supabase/tests/rls.test.sql",
+      "sourceSha256": "7d7388e902311d7d5c06fe91c6100fc72e4984e8caa53f7cb6f5eaf583a56b52",
+      "importedSha256": "7d7388e902311d7d5c06fe91c6100fc72e4984e8caa53f7cb6f5eaf583a56b52"
+    },
+    {
+      "path": "THIRD_PARTY_NOTICES.md",
+      "sourceSha256": "64042642463ed732dd1da6e718320e5d1a6d416bcbc7df3262701b1fa67b313f",
+      "importedSha256": "64042642463ed732dd1da6e718320e5d1a6d416bcbc7df3262701b1fa67b313f"
+    }
+  ]
+}

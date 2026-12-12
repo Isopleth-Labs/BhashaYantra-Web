@@ -1,0 +1,336 @@
+/* Preserve-mode material pass: satin charcoal and muted champagne metal,
+   using BhashaYantra's black/gold brand. Geometry and interaction stay locked.
+   Static CSS finish only: no noise filter, bitmap, text blur or moving shine.
+   Existing layer 40: navigation above the film, below dialogs. */
+.header {
+  --nav-surface: linear-gradient(165deg, #27231e 0%, #1b1814 30%, #11100e 78%);
+  --nav-edge: rgb(210 188 150 / 19%);
+  --nav-selected: linear-gradient(145deg, #49371f 0%, #322617 54%, #241c12 100%);
+  --nav-ink: #d9d1c3;
+  --nav-selected-ink: #f2dfb8;
+  --header-gutter: clamp(12px, 2.3vw, 28px);
+  --header-top: max(12px, env(safe-area-inset-top));
+  --menu-top: calc(var(--header-top) + 72px);
+  position: fixed;
+  isolation: isolate;
+  inset: 0 0 auto;
+  z-index: 40;
+  padding: var(--header-top) max(var(--header-gutter), env(safe-area-inset-right)) 0 max(var(--header-gutter), env(safe-area-inset-left));
+}
+
+.header::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -24px;
+  z-index: -1;
+  background: linear-gradient(180deg, rgb(9 8 6 / 98%) 0%, rgb(9 8 6 / 90%) 64%, rgb(9 8 6 / 0%) 100%);
+  pointer-events: none;
+}
+
+.headerShell {
+  container: bhasha-header / inline-size;
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: 64px;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: clamp(12px, 2vw, 24px);
+}
+
+.headerShell > a {
+  width: fit-content;
+  max-width: 100%;
+  justify-self: start;
+}
+
+.headerShell > a strong {
+  font-family: var(--font-display), Georgia, serif !important;
+  color: #f0e7d8;
+}
+
+.headerShell > a strong span {
+  color: #d0aa67;
+}
+
+.headerShell > a small {
+  font-family: var(--font-ui), sans-serif !important;
+  font-weight: 500 !important;
+}
+
+.desktopNav {
+  position: relative;
+  isolation: isolate;
+  display: none;
+  margin-left: auto;
+  padding: 4px;
+  gap: 0;
+  border: 1px solid var(--nav-edge);
+  border-radius: 13px;
+  background: var(--nav-surface);
+  box-shadow: inset 0 1px 0 rgb(246 225 190 / 8%), inset 0 -1px 0 rgb(4 3 2 / 60%), 0 6px 18px rgb(4 3 2 / 18%);
+}
+
+/* Faint, stationary brushing sits behind the labels and selected tab.
+   This is a material finish, not a GPU grain filter or a noise animation. */
+.desktopNav::before,
+.mobilePanel::before {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  z-index: -1;
+  border-radius: inherit;
+  background: repeating-linear-gradient(90deg, rgb(243 221 187 / .55%) 0 1px, transparent 1px 4px);
+  pointer-events: none;
+}
+
+.indicatorTrack {
+  position: absolute;
+  /* Absolute positioning starts inside the border. Match the link padding. */
+  inset: 4px;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.activeIndicator {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(100% / var(--navigation-count));
+  border-radius: 8px;
+  background: var(--nav-selected);
+  box-shadow: inset 0 1px 0 rgb(245 214 160 / 19%), inset 0 0 0 1px rgb(206 163 92 / 15%), inset 0 -1px 0 rgb(7 5 3 / 45%), 0 2px 4px rgb(4 3 2 / 14%);
+  opacity: var(--active-nav-visible);
+  transform: translateX(calc(var(--active-nav-index) * 100%));
+  transition: transform 360ms cubic-bezier(.22, 1, .36, 1), opacity 180ms ease;
+}
+
+.activeIndicator::after {
+  content: '';
+  position: absolute;
+  inset: auto calc(50% - 10px) 6px;
+  height: 2px;
+  border-radius: 2px;
+  background: #d5b478;
+}
+
+.navLink {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--nav-ink);
+  font-family: var(--font-ui), sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: .005em;
+  text-transform: none;
+  text-decoration: none;
+  white-space: nowrap;
+  outline-offset: 2px;
+  transition: color 180ms ease, background-color 180ms ease;
+}
+
+.linkLabel {
+  display: block;
+  transition: transform 220ms cubic-bezier(.22, 1, .36, 1);
+}
+
+.navLink:hover {
+  background: rgb(236 210 169 / 6%);
+  color: #f4ead9;
+}
+
+.navLink:hover .linkLabel {
+  transform: translateY(-1px);
+}
+
+.navLink[aria-current='location'],
+.navLink[aria-current='page'] {
+  color: var(--nav-selected-ink);
+}
+
+.navLink:focus-visible,
+.menuTrigger:focus-visible {
+  outline: 2px solid #e4b566;
+}
+
+.navLink:active .linkLabel {
+  transform: translateY(1px);
+}
+
+.menuTrigger {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  margin-left: auto;
+  flex-shrink: 0;
+  place-items: center;
+  border: 1px solid var(--nav-edge);
+  border-radius: 12px;
+  background: var(--nav-surface);
+  color: #e8d7b8;
+  cursor: pointer;
+  outline-offset: 3px;
+  box-shadow: inset 0 1px 0 rgb(246 225 190 / 8%), inset 0 -1px 0 rgb(4 3 2 / 60%);
+  transition: background-color 180ms ease, transform 180ms ease;
+}
+
+.menuTrigger:hover {
+  background: var(--nav-selected);
+}
+
+.menuTrigger:active {
+  transform: translateY(1px);
+}
+
+.mobilePanel {
+  isolation: isolate;
+  position: absolute;
+  inset: 72px 0 auto;
+  max-height: calc(100vh - var(--menu-top) - max(12px, env(safe-area-inset-bottom)));
+  max-height: calc(100dvh - var(--menu-top) - max(12px, env(safe-area-inset-bottom)));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #534936 transparent;
+  border: 1px solid var(--nav-edge);
+  border-radius: 16px;
+  background: var(--nav-surface);
+  box-shadow: inset 0 1px 0 rgb(246 225 190 / 8%), inset 0 -1px 0 rgb(4 3 2 / 60%), 0 24px 70px rgb(5 4 3 / 48%);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-8px);
+  transition: opacity 200ms ease, transform 260ms cubic-bezier(.22, 1, .36, 1), visibility 200ms;
+}
+
+.mobilePanelOpen {
+  pointer-events: auto;
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+.mobileNav {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+}
+
+.mobileNav .navLink {
+  min-height: 44px;
+  justify-content: flex-start;
+  padding-inline: 16px;
+  font-size: 15px;
+}
+
+.mobileNav .navLink[aria-current='location'],
+.mobileNav .navLink[aria-current='page'] {
+  background: var(--nav-selected);
+  box-shadow: inset 2px 0 #d5b478, inset 0 1px 0 rgb(245 214 160 / 15%), inset 0 -1px 0 rgb(7 5 3 / 45%);
+}
+
+@media (min-width: 640px) {
+  .header {
+    --header-top: max(16px, env(safe-area-inset-top));
+  }
+}
+
+/* The header follows viewport edges, not the chapter's centered content cap.
+   Keep a deliberate, equal inset on large monitors instead of floating between
+   the centre and the side. Phone/tablet gutters stay unchanged. */
+@media (min-width: 1024px) {
+  .header {
+    --header-gutter: clamp(28px, 3vw, 64px);
+  }
+}
+
+/* Use the available header row, not a device label. Brand, gap and seven
+   readable cells fit before switching from the disclosure to the strip. */
+@container bhasha-header (min-width: 38rem) {
+  .mobileNav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container bhasha-header (min-width: 54rem) {
+  .desktopNav {
+    display: grid;
+    width: clamp(560px, 56cqw, 784px);
+    grid-template-columns: repeat(var(--navigation-count), minmax(0, 1fr));
+  }
+
+  .desktopNav .navLink {
+    font-size: clamp(14px, 1.35cqw, 16px);
+  }
+
+  .menuTrigger,
+  .mobilePanel {
+    display: none;
+  }
+}
+
+@supports not (container-type: inline-size) {
+  @media (min-width: 1024px) {
+    .desktopNav {
+      display: grid;
+      width: clamp(560px, 52vw, 784px);
+      grid-template-columns: repeat(var(--navigation-count), minmax(0, 1fr));
+    }
+
+    .desktopNav .navLink {
+      font-size: clamp(14px, 1.05vw, 16px);
+    }
+
+    .menuTrigger,
+    .mobilePanel {
+      display: none;
+    }
+  }
+}
+
+/* Preserve-mode header consistency: DESIGN_VARIANCE 6 / MOTION_INTENSITY 3 /
+   VISUAL_DENSITY 4. Pages share the chapter header's exact material and insets.
+   Reserve width for the existing long purchase label, without a special CTA.
+   Page selections are per-link because their tracks intentionally vary. */
+.header[data-navigation='pages'] .desktopNav {
+  grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(150px, 1.6fr);
+}
+
+.desktopNav .navLink[aria-current='page'] {
+  background: var(--nav-selected);
+  box-shadow: inset 0 1px 0 rgb(245 214 160 / 19%), inset 0 0 0 1px rgb(206 163 92 / 15%), inset 0 -1px 0 rgb(7 5 3 / 45%), 0 2px 4px rgb(4 3 2 / 14%);
+}
+
+.desktopNav .navLink[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  inset: auto calc(50% - 10px) 6px;
+  height: 2px;
+  border-radius: 2px;
+  background: #d5b478;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navLink,
+  .linkLabel,
+  .activeIndicator,
+  .menuTrigger,
+  .mobilePanel {
+    transition: none;
+  }
+
+  .navLink:hover .linkLabel,
+  .navLink:active .linkLabel,
+  .menuTrigger:active,
+  .mobilePanel {
+    transform: none;
+  }
+}

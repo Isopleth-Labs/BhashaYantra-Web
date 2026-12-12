@@ -1,0 +1,242 @@
+{
+  "general-practice-en": {
+    "sha256": "f9c6e3e058b2526f436d219c700c61eb2e7b3d951fad70215d25f05929443ec5",
+    "words": 72,
+    "codePoints": 411,
+    "graphemes": 411
+  },
+  "general-practice-hi": {
+    "sha256": "23b142aea4d8caf1c73910c0f9e738b44e21c321ff09d0c47ef6de7e6cc3885c",
+    "words": 70,
+    "codePoints": 339,
+    "graphemes": 226
+  },
+  "general-transfer-en": {
+    "sha256": "2de758bf9cf05cdbb1413929270267f743647c05ad961fc733d2124b9cc5a83e",
+    "words": 72,
+    "codePoints": 425,
+    "graphemes": 425
+  },
+  "general-transfer-hi": {
+    "sha256": "409d514ed6515b4f816c58f3d2122776ccee9aad6e0532497ca6ca43045a8a25",
+    "words": 70,
+    "codePoints": 337,
+    "graphemes": 229
+  },
+  "science-practice-en": {
+    "sha256": "20a547079bc23f37fe999988f61d2cfc38c2617d073eed53a9dc4803f0b54c9c",
+    "words": 70,
+    "codePoints": 420,
+    "graphemes": 420
+  },
+  "science-practice-hi": {
+    "sha256": "96fa6e81c09bf241b075180fd3737a23392061203c64143ed2d3029fbe315c59",
+    "words": 73,
+    "codePoints": 334,
+    "graphemes": 230
+  },
+  "science-transfer-en": {
+    "sha256": "122dae311992ba8bdf7e4122539616c0e94357822c99cb760235f2efcb037ce7",
+    "words": 72,
+    "codePoints": 398,
+    "graphemes": 398
+  },
+  "science-transfer-hi": {
+    "sha256": "0335d420e0c17c7e49db1d74bf0e3136c56f6a1ee06bc5b556eb4df44f358e55",
+    "words": 76,
+    "codePoints": 347,
+    "graphemes": 245
+  },
+  "history-practice-en": {
+    "sha256": "7814b26f5beb4e9c668038b45147b3cd1aa1dc069ac48ef67b6b1c751bc7cc7b",
+    "words": 74,
+    "codePoints": 418,
+    "graphemes": 418
+  },
+  "history-practice-hi": {
+    "sha256": "3eb524900e81f321de249eff6a3e5568f68d60101d19c6c97daaec759e6eb846",
+    "words": 74,
+    "codePoints": 357,
+    "graphemes": 234
+  },
+  "history-transfer-en": {
+    "sha256": "df0f3a361210bdeedc70ce25f706e88d5d5f23d4dcef0843165e5e5c4099c882",
+    "words": 71,
+    "codePoints": 456,
+    "graphemes": 456
+  },
+  "history-transfer-hi": {
+    "sha256": "afae518e91977edc2bf92435dbdaab07200bafd888253bd976eb70b04001132d",
+    "words": 74,
+    "codePoints": 365,
+    "graphemes": 237
+  },
+  "geography-practice-en": {
+    "sha256": "21987dcfbc4f215908dd5925947454f1cdf3b5ff13ac48828491ffb0c47e88e5",
+    "words": 75,
+    "codePoints": 391,
+    "graphemes": 391
+  },
+  "geography-practice-hi": {
+    "sha256": "171fa3eb68adb22d7ea82a869e03d7c240c56d6ed69458ef7b09af08857c49be",
+    "words": 73,
+    "codePoints": 346,
+    "graphemes": 235
+  },
+  "geography-transfer-en": {
+    "sha256": "6be995ea56b1714e2c22a52fbff913f37bc022d3939d8419874ed4a5352525bd",
+    "words": 74,
+    "codePoints": 423,
+    "graphemes": 423
+  },
+  "geography-transfer-hi": {
+    "sha256": "bb4c6be48266503a555e8a488cde9463f086232c68b307e3d2ad631fa17e39f5",
+    "words": 74,
+    "codePoints": 344,
+    "graphemes": 235
+  },
+  "polity-practice-en": {
+    "sha256": "43fe7cdfe2f777fe9755f0eb807e85a17f437e26a956ba5c33f41eb75f739085",
+    "words": 72,
+    "codePoints": 447,
+    "graphemes": 447
+  },
+  "polity-practice-hi": {
+    "sha256": "4ff710bc514bdb50f5df84e35ab465eb7c72cc3dc7784d22bf14190fc693ded6",
+    "words": 76,
+    "codePoints": 351,
+    "graphemes": 233
+  },
+  "polity-transfer-en": {
+    "sha256": "d46b3ec5e29f55f4f98a5bf5f384d1622e51ed89c6eca5dfa4ea03df7fe6f620",
+    "words": 73,
+    "codePoints": 455,
+    "graphemes": 455
+  },
+  "polity-transfer-hi": {
+    "sha256": "439c813fba875653a418bb58d0d1ae724677654828088a7059419ae4547ce50e",
+    "words": 72,
+    "codePoints": 340,
+    "graphemes": 239
+  },
+  "office-practice-en": {
+    "sha256": "db7fdc0f0b3d70e0827496138550e9d388539f1f20dd3dce776324f8365c07a9",
+    "words": 71,
+    "codePoints": 429,
+    "graphemes": 429
+  },
+  "office-practice-hi": {
+    "sha256": "abb2f3655dfe87019c499a6725772903966cbc2d028c1763f5a2e6bc51d27975",
+    "words": 73,
+    "codePoints": 353,
+    "graphemes": 238
+  },
+  "office-transfer-en": {
+    "sha256": "ad03b6e6aa4590ffc3e7c9e235c33c20491b735bc2fdbd07622be7b755422b34",
+    "words": 73,
+    "codePoints": 442,
+    "graphemes": 442
+  },
+  "office-transfer-hi": {
+    "sha256": "e054bc49611c688d13a470891c731ae16ff0c5b8a8816e059b1868ad953ed0d5",
+    "words": 73,
+    "codePoints": 365,
+    "graphemes": 246
+  },
+  "computers-practice-en": {
+    "sha256": "699b501c4954f95b0f50ae31f273d1005ca311a4573820b8ec1e238c4861e621",
+    "words": 72,
+    "codePoints": 401,
+    "graphemes": 401
+  },
+  "computers-practice-hi": {
+    "sha256": "cd5f97567a654e091515af065f1385993265ea2b803f0107ea38a9e87b6536ae",
+    "words": 74,
+    "codePoints": 361,
+    "graphemes": 242
+  },
+  "computers-transfer-en": {
+    "sha256": "c744ee29fea1ae9079d7fe460a108ad36a43fa540b6c78f566ab9495fffac752",
+    "words": 73,
+    "codePoints": 402,
+    "graphemes": 402
+  },
+  "computers-transfer-hi": {
+    "sha256": "785f09510c290615d4df0eb1574ff2f008b0c083f98213fccb44ec7aa543c1a2",
+    "words": 72,
+    "codePoints": 342,
+    "graphemes": 238
+  },
+  "education-practice-en": {
+    "sha256": "5ef586da4e458242375a1e30192daaa51b3b41cef1e71d3eb9a7138527b57bae",
+    "words": 74,
+    "codePoints": 428,
+    "graphemes": 428
+  },
+  "education-practice-hi": {
+    "sha256": "0a12319eb60f45f65a71c726f386703d04efb87d359fe14dda10bae7675f34de",
+    "words": 72,
+    "codePoints": 341,
+    "graphemes": 242
+  },
+  "education-transfer-en": {
+    "sha256": "7e4b1da5d7ec65ffdb0838e6f218599bda89e74ceabbbe4962756dc6b01c8765",
+    "words": 74,
+    "codePoints": 432,
+    "graphemes": 432
+  },
+  "education-transfer-hi": {
+    "sha256": "c45c4e9c752ae21903f073d2574463ffba70b6c9d4a9fb6430666bb58b8ca3df",
+    "words": 71,
+    "codePoints": 338,
+    "graphemes": 231
+  },
+  "economics-practice-en": {
+    "sha256": "3b9f7899d8005a82260f6df3ff2478c9bf47cf05f41046d656303b45017f2da7",
+    "words": 72,
+    "codePoints": 395,
+    "graphemes": 395
+  },
+  "economics-practice-hi": {
+    "sha256": "6a192c0636da45f49a39629aeec823075af6dbb1439b8de0e5f07de53f92dd3b",
+    "words": 70,
+    "codePoints": 335,
+    "graphemes": 229
+  },
+  "economics-transfer-en": {
+    "sha256": "46af055dce74cc7739f7b1f064d99e7d927c4752ffa693e8fb834f41c6fc9a2f",
+    "words": 74,
+    "codePoints": 446,
+    "graphemes": 446
+  },
+  "economics-transfer-hi": {
+    "sha256": "40a384265b33057064dd110a587d9a53b95e897d1a84eae98764f4dde45d56ca",
+    "words": 74,
+    "codePoints": 331,
+    "graphemes": 230
+  },
+  "everyday-practice-en": {
+    "sha256": "492b6180b569df9bd2fe823426ef3079b83218779d6cc1d2aecd3a2e0cc2b961",
+    "words": 74,
+    "codePoints": 413,
+    "graphemes": 413
+  },
+  "everyday-practice-hi": {
+    "sha256": "b5c8e00c1688f4a96862329286d1b1440f4c068a2ae93f006f47368f0653c0d2",
+    "words": 73,
+    "codePoints": 330,
+    "graphemes": 235
+  },
+  "everyday-transfer-en": {
+    "sha256": "0a9d01be6cf7ffe1e0b4dbe9ec91fdaf9a7b068d172717c1787fe07d6548139a",
+    "words": 75,
+    "codePoints": 380,
+    "graphemes": 380
+  },
+  "everyday-transfer-hi": {
+    "sha256": "09452b001702d1c433af6a16ab456011b9dfb188cec59a3e0cfdcbada6adcfab",
+    "words": 74,
+    "codePoints": 324,
+    "graphemes": 231
+  }
+}

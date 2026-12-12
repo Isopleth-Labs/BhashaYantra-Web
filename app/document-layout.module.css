@@ -1,0 +1,545 @@
+/* Document surfaces share the site's dark/champagne identity. The form stays
+   a native, labelled email-draft form; these rules change presentation only. */
+.policyTabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 28px;
+  width: 100%;
+  margin: 0 0 48px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid #35382f;
+  font: 500 16px/1.4 var(--font-ui), sans-serif;
+}
+
+.policyTabs a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  padding: 8px 0;
+  color: #b4b2a9;
+  text-decoration: none;
+}
+
+.policyTabs a[aria-current="page"] {
+  color: #eeeae2;
+  box-shadow: 0 2px 0 #c8b184;
+}
+
+.meta {
+  margin: 22px 0 0;
+  color: #b4b2a9;
+  font: 400 15px/1.5 var(--font-ui), sans-serif;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 820px);
+  justify-content: center;
+  align-items: start;
+  gap: 64px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 0 32px;
+  color: #b4b2a9;
+  font: 400 17px/1.8 var(--font-ui), sans-serif;
+}
+
+.sidebar {
+  position: sticky;
+  top: 104px;
+  min-width: 0;
+}
+
+.sidebar .indexTitle {
+  margin: 0 0 12px;
+  color: #eeeae2;
+  font: 600 16px/1.4 var(--font-ui), sans-serif;
+  letter-spacing: 0;
+}
+
+.indexLinks {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.indexLinks a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 9px 12px;
+  border-left: 1px solid #35382f;
+  color: #b4b2a9;
+  font: 400 15px/1.5 var(--font-ui), sans-serif;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.indexLinks a[aria-current] {
+  border-left-color: #c8b184;
+  color: #eeeae2;
+}
+
+.related {
+  margin-top: 28px;
+  padding: 24px 12px 0;
+  border-top: 1px solid #35382f;
+  color: #b4b2a9;
+  font: 400 15px/1.6 var(--font-ui), sans-serif;
+}
+
+.related p {
+  margin: 0 0 8px;
+}
+
+.related a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 8px;
+  color: #c8b184;
+  text-decoration: none;
+}
+
+.article {
+  min-width: 0;
+}
+
+.article .section {
+  padding: 0;
+  margin: 0 0 42px;
+  scroll-margin-top: 110px;
+  overflow-wrap: anywhere;
+}
+
+.article .section:last-child {
+  margin-bottom: 0;
+}
+
+.article .section h2 {
+  margin: 0 0 16px;
+  color: #eeeae2;
+  font: 600 clamp(26px, 2.3vw, 32px)/1.2 var(--font-ui), sans-serif;
+  letter-spacing: -0.025em;
+}
+
+.article .section h3 {
+  margin: 28px 0 12px;
+  color: #eeeae2;
+  font: 600 21px/1.35 var(--font-ui), sans-serif;
+  letter-spacing: -0.015em;
+}
+
+.article .section p {
+  margin: 0 0 16px;
+  color: #b4b2a9;
+  font: 400 17px/1.8 var(--font-ui), sans-serif;
+}
+
+.article .section ul,
+.article .section ol {
+  margin: 16px 0;
+  padding-left: 24px;
+  color: #b4b2a9;
+  font: 400 17px/1.8 var(--font-ui), sans-serif;
+}
+
+.article .section li {
+  padding-left: 4px;
+  margin: 10px 0;
+}
+
+.article .section ul, .contactLayout .contactCopy ul { list-style: disc; }
+.article .section ol, .contactLayout .contactCopy ol { list-style: decimal; }
+
+.article .section li::marker {
+  color: #c8b184;
+}
+
+.article .section strong {
+  color: #eeeae2;
+  font-weight: 600;
+}
+
+.article .section a {
+  color: #c8b184;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+  overflow-wrap: anywhere;
+}
+
+.contactLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.8fr);
+  align-items: start;
+  gap: clamp(40px, 5vw, 80px);
+  width: 100%;
+  margin: 0 auto;
+  padding: 0;
+  color: #b4b2a9;
+  font: 400 16px/1.75 var(--font-ui), sans-serif;
+}
+
+.contactPreface,
+.contactCopy {
+  min-width: 0;
+}
+
+.contactLayout :global(.contact-form) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #eeeae2;
+  font-family: var(--font-ui), sans-serif;
+}
+
+.contactLayout :global(.contact-form-heading) {
+  max-width: 600px;
+}
+
+.contactLayout :global(.contact-form-heading) > span {
+  display: none;
+}
+
+.contactLayout :global(.contact-form-heading) h2 {
+  margin: 0 0 12px;
+  color: #eeeae2;
+  font: 600 clamp(26px, 2.4vw, 32px)/1.2 var(--font-ui), sans-serif;
+  letter-spacing: -0.025em;
+}
+
+.contactLayout :global(.contact-form-heading) p {
+  margin: 0;
+  color: #b4b2a9;
+  font: 400 16px/1.65 var(--font-ui), sans-serif;
+}
+
+.contactLayout :global(.contact-form-grid) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 32px;
+  gap: 24px 20px;
+}
+
+.contactLayout :global(.contact-form) label {
+  display: grid;
+  min-width: 0;
+  gap: 9px;
+}
+
+.contactLayout :global(.contact-form) label > span {
+  color: #eeeae2;
+  font: 500 15px/1.4 var(--font-ui), sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.contactLayout :global(.contact-form-grid) > label:nth-child(3),
+.contactLayout :global(.contact-form) :global(.contact-message) {
+  grid-column: 1 / -1;
+}
+
+.contactLayout :global(.contact-form) input,
+.contactLayout :global(.contact-form) select,
+.contactLayout :global(.contact-form) textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 12px 14px;
+  border: 1px solid #727668;
+  border-radius: 8px;
+  background: #171815;
+  color: #eeeae2;
+  outline: none;
+  box-shadow: none;
+  font: 400 16px/1.5 var(--font-ui), sans-serif;
+  color-scheme: dark;
+}
+
+.contactLayout :global(.contact-form) select {
+  padding-right: 36px;
+}
+
+.contactLayout :global(.contact-form) textarea {
+  min-height: 176px;
+  resize: vertical;
+}
+
+.contactLayout :global(.contact-form) input::placeholder,
+.contactLayout :global(.contact-form) textarea::placeholder {
+  color: #a8aaa0;
+  opacity: 1;
+}
+
+.contactLayout :global(.contact-form) input:focus,
+.contactLayout :global(.contact-form) select:focus,
+.contactLayout :global(.contact-form) textarea:focus {
+  border-color: #c8b184;
+  outline: 2px solid #c8b184;
+  outline-offset: 3px;
+  box-shadow: none;
+}
+
+.contactLayout :global(.contact-form-action) {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  margin-top: 28px;
+}
+
+.contactLayout :global(.contact-form-action) button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 48px;
+  padding: 13px 18px;
+  border: 1px solid #c8b184;
+  border-radius: 8px;
+  background: #c8b184;
+  color: #171815;
+  font: 600 16px/1.25 var(--font-ui), sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.contactLayout :global(.contact-form-action) button > span {
+  color: inherit;
+  font-size: 21px;
+  line-height: 1;
+}
+
+.contactLayout :global(.form-status) {
+  min-width: 0;
+  padding: 3px 0;
+  color: #b4b2a9;
+  font: 400 14px/1.55 var(--font-ui), sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.contactLayout :global(.form-status.is-idle) {
+  color: #b4b2a9;
+}
+
+.contactLayout :global(.form-status.is-success) {
+  color: #c8b184;
+}
+
+.contactLayout :global(.form-status.is-error) {
+  color: #efb4a4;
+}
+
+.contactLayout .contactCopy {
+  padding-left: 32px;
+  border-left: 1px solid #35382f;
+  overflow-wrap: anywhere;
+}
+
+.contactLayout .contactCopy section,
+.contactLayout .contactCopy .section {
+  margin: 0 0 32px;
+  padding: 0;
+  scroll-margin-top: 110px;
+}
+
+.contactLayout .contactCopy section:last-child,
+.contactLayout .contactCopy .section:last-child {
+  margin-bottom: 0;
+}
+
+.contactLayout .contactCopy h2 {
+  margin: 0 0 12px;
+  color: #eeeae2;
+  font: 600 22px/1.35 var(--font-ui), sans-serif;
+  letter-spacing: -0.015em;
+}
+
+.contactLayout .contactCopy p {
+  margin: 0 0 12px;
+  color: #b4b2a9;
+  font: 400 16px/1.75 var(--font-ui), sans-serif;
+}
+
+.contactLayout .contactCopy ul,
+.contactLayout .contactCopy ol {
+  margin: 12px 0;
+  padding-left: 20px;
+  color: #b4b2a9;
+  font: 400 16px/1.75 var(--font-ui), sans-serif;
+}
+
+.contactLayout .contactCopy li {
+  margin: 8px 0;
+  padding-left: 3px;
+}
+
+.contactLayout .contactCopy li::marker {
+  color: #c8b184;
+}
+
+.contactLayout .contactCopy a {
+  color: #c8b184;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+  overflow-wrap: anywhere;
+}
+
+.policyTabs a:focus-visible,
+.indexLinks a:focus-visible,
+.related a:focus-visible,
+.article a:focus-visible,
+.contactLayout a:focus-visible,
+.contactLayout button:focus-visible {
+  outline: 2px solid #c8b184;
+  outline-offset: 5px;
+  border-radius: 3px;
+}
+
+.contactLayout button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .policyTabs a:hover,
+  .indexLinks a:hover,
+  .related a:hover,
+  .article .section a:hover,
+  .contactLayout .contactCopy a:hover {
+    color: #eeeae2;
+  }
+
+  .indexLinks a:hover {
+    border-left-color: #c8b184;
+    background: #171815;
+  }
+
+  .contactLayout :global(.contact-form-action) button:hover {
+    border-color: #d5c199;
+    background: #d5c199;
+    color: #171815;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .contactLayout :global(.contact-form-action) button {
+    transition: transform 160ms ease-out;
+  }
+
+  .contactLayout :global(.contact-form-action) button:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+}
+
+@media (max-width: 1023px) {
+  .layout {
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 36px;
+  }
+
+  .contactLayout {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.9fr);
+    gap: 32px;
+  }
+
+  .contactLayout .contactCopy {
+    padding-left: 24px;
+  }
+
+  .contactLayout :global(.contact-form-action) {
+    flex-direction: column;
+    gap: 12px;
+  }
+}
+
+@media (max-width: 767px) {
+  .policyTabs {
+    gap: 4px 20px;
+    margin-bottom: 32px;
+    font-size: 15px;
+  }
+
+  .layout,
+  .contactLayout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+    padding-bottom: 0;
+  }
+
+  .sidebar {
+    position: static;
+  }
+
+  .indexLinks {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 12px;
+  }
+
+  .related {
+    margin-top: 20px;
+    padding: 16px 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 12px;
+  }
+
+  .related p {
+    margin: 0;
+  }
+
+  .article .section {
+    margin-bottom: 34px;
+  }
+
+  .article .section h2 {
+    font-size: 26px;
+  }
+
+  .contactLayout .contactCopy {
+    padding: 32px 0 0;
+    border-top: 1px solid #35382f;
+    border-left: 0;
+  }
+
+  .contactLayout :global(.contact-form-action) {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .contactLayout :global(.contact-form-action) button {
+    width: 100%;
+  }
+}
+
+@media (max-width: 479px) {
+  .policyTabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 16px;
+  }
+
+  .policyTabs a {
+    justify-content: flex-start;
+  }
+
+  .contactLayout :global(.contact-form-grid) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+  }
+
+  .contactLayout :global(.contact-form-grid) > label:nth-child(3),
+  .contactLayout :global(.contact-form) :global(.contact-message) {
+    grid-column: auto;
+  }
+}

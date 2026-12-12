@@ -1,0 +1,56 @@
+.keyboard-iq{--iq-ink:var(--foreground,#f2eadc);--iq-muted:var(--muted-foreground,#b9ad9a);--iq-panel:var(--surface,#201d17);--iq-panel-raised:var(--surface-elevated,#29241b);--iq-line:var(--border,#55462e);--iq-gold:var(--primary,#c7a467);width:min(100%,1120px);margin:clamp(24px,5vh,64px) auto;padding:clamp(18px,3vw,40px);color:var(--iq-ink)}
+.keyboard-iq-hero{display:grid;justify-items:center;text-align:center;max-width:760px;margin:0 auto;padding:clamp(24px,5vw,64px) 12px 38px}
+.keyboard-iq-icon{display:grid;place-items:center;width:58px;height:58px;margin-bottom:20px;border:1px solid color-mix(in srgb,var(--iq-gold) 52%,transparent);border-radius:18px;color:var(--iq-gold);background:linear-gradient(145deg,color-mix(in srgb,var(--iq-gold) 17%,var(--iq-panel)),var(--iq-panel));box-shadow:0 12px 36px #0003}
+.keyboard-iq-icon svg{width:27px;height:27px}
+.keyboard-iq-eyebrow{color:var(--iq-gold);font-size:11px;font-weight:750;letter-spacing:.12em;text-transform:uppercase}
+.keyboard-iq-hero h1,.keyboard-iq-result-head h1{margin:15px 0 12px;font-family:var(--font-display,Georgia,serif);font-size:clamp(36px,6vw,70px);font-weight:500;line-height:1.04;letter-spacing:-.04em}
+.keyboard-iq-hero h1 em{color:var(--iq-gold);font-weight:500}
+.keyboard-iq-hero>p,.keyboard-iq-result-head>p{max-width:590px;color:var(--iq-muted);font-size:16px;line-height:1.65}
+.keyboard-iq-meta{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:20px 0 28px;color:var(--iq-muted);font-size:12px}
+.keyboard-iq-primary,.keyboard-iq-secondary{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:46px;padding:0 19px;border:1px solid var(--iq-gold);border-radius:8px;font:inherit;font-size:14px;font-weight:700;transition:background-color .18s ease,color .18s ease,border-color .18s ease,transform .18s ease}
+.keyboard-iq-primary{color:#17130d;background:var(--iq-gold)}
+.keyboard-iq-primary:hover:not(:disabled){background:#dfc38d;transform:translateY(-1px)}
+.keyboard-iq-primary:disabled{cursor:not-allowed;opacity:.48}
+.keyboard-iq-secondary{color:var(--iq-ink);background:var(--iq-panel);border-color:var(--iq-line)}
+.keyboard-iq-secondary:hover:not(:disabled){border-color:var(--iq-gold)}
+.keyboard-iq-secondary:disabled{opacity:.42;cursor:not-allowed}
+.keyboard-iq-privacy{margin:22px auto 0;color:var(--iq-muted);font-size:12px;text-align:center}
+.keyboard-iq-progress{display:grid;gap:10px;max-width:800px;margin:0 auto 26px}
+.keyboard-iq-progress>div{display:flex;align-items:center;justify-content:space-between;gap:16px;color:var(--iq-muted);font-size:13px}
+.keyboard-iq-progress strong{color:var(--iq-ink);font-size:14px;font-variant-numeric:tabular-nums}
+.keyboard-iq-progress strong small{color:var(--iq-muted);font-size:12px;font-weight:500}
+.keyboard-iq-progress progress{width:100%;height:5px;overflow:hidden;border:0;border-radius:99px;background:var(--iq-panel-raised);accent-color:var(--iq-gold)}
+.keyboard-iq-progress progress::-webkit-progress-bar{border-radius:99px;background:var(--iq-panel-raised)}
+.keyboard-iq-progress progress::-webkit-progress-value{border-radius:99px;background:var(--iq-gold);transition:width .3s ease}
+.keyboard-iq-progress progress::-moz-progress-bar{border-radius:99px;background:var(--iq-gold)}
+.keyboard-iq-question{max-width:800px;margin:0 auto;padding:clamp(20px,4vw,42px);border:1px solid var(--iq-line);border-radius:16px;background:linear-gradient(145deg,color-mix(in srgb,var(--iq-panel-raised) 83%,transparent),var(--iq-panel));box-shadow:0 24px 70px #0002}
+.keyboard-iq-question h1{max-width:700px;margin:13px 0 27px;font-size:clamp(24px,3.3vw,36px);font-weight:600;line-height:1.27;letter-spacing:-.025em}
+.keyboard-iq-options{display:grid;gap:10px;margin:0;padding:0;border:0}
+.keyboard-iq-options label{position:relative;display:grid;grid-template-columns:22px 32px minmax(0,1fr) 18px;align-items:center;gap:12px;min-height:62px;padding:10px 15px;border:1px solid var(--iq-line);border-radius:10px;background:color-mix(in srgb,var(--iq-panel) 90%,transparent);color:var(--iq-ink);cursor:pointer;transition:border-color .18s ease,background-color .18s ease,transform .18s ease}
+.keyboard-iq-options label:hover{border-color:color-mix(in srgb,var(--iq-gold) 70%,var(--iq-line));transform:translateY(-1px)}
+.keyboard-iq-options label.selected{cursor:default;transform:none}
+.keyboard-iq-options label.correct{border-color:#6b936d;background:color-mix(in srgb,#35583a 18%,var(--iq-panel));color:var(--iq-ink)}
+.keyboard-iq-options label.incorrect{border-color:#a15d55;background:color-mix(in srgb,#6b3029 17%,var(--iq-panel));color:var(--iq-ink)}
+.keyboard-iq-options input{width:17px;height:17px;margin:0;accent-color:var(--iq-gold)}
+.keyboard-iq-option-letter{display:grid;place-items:center;width:28px;height:28px;border:1px solid var(--iq-line);border-radius:7px;color:var(--iq-muted);font-size:12px;font-weight:700}
+.keyboard-iq-options label>svg{width:17px;height:17px;color:#84b68a}
+.keyboard-iq-options label.incorrect>svg{color:#e58a7d}
+.keyboard-iq-explanation{display:grid;gap:5px;margin-top:19px;padding:14px 16px;border-left:3px solid var(--iq-gold);border-radius:0 8px 8px 0;background:color-mix(in srgb,var(--iq-gold) 8%,transparent);font-size:14px;line-height:1.55}
+.keyboard-iq-explanation strong{color:var(--iq-gold)}
+.keyboard-iq-select-hint{margin:16px 0 0;color:var(--iq-muted);font-size:13px}
+.keyboard-iq-question-actions{display:flex;justify-content:space-between;gap:12px;margin-top:24px;padding-top:20px;border-top:1px solid var(--iq-line)}
+.keyboard-iq-result-head{display:grid;justify-items:center;text-align:center;padding:28px 0 38px}
+.keyboard-iq-result-head>p{margin-bottom:22px}
+.keyboard-iq-result-head>p strong{color:var(--iq-gold)}
+.keyboard-iq-review-list{display:grid;gap:12px;max-width:900px;margin:auto}
+.keyboard-iq-review-list article{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:16px;align-items:start;padding:20px;border:1px solid var(--iq-line);border-radius:12px;background:var(--iq-panel)}
+.keyboard-iq-review-mark{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#35583a44;color:#9ac99d}
+.keyboard-iq-review-list .is-incorrect .keyboard-iq-review-mark{background:#6b302944;color:#e58a7d}
+.keyboard-iq-review-mark svg{width:17px;height:17px}
+.keyboard-iq-review-list h2{margin:7px 0 10px;font-size:16px;line-height:1.4}
+.keyboard-iq-review-list p{margin:5px 0;color:var(--iq-muted);font-size:14px;line-height:1.55}
+.keyboard-iq-review-list p strong{color:var(--iq-ink)}
+.keyboard-iq-review-list article>button{padding:7px 10px;border:1px solid var(--iq-line);border-radius:7px;background:transparent;color:var(--iq-muted);font:inherit;font-size:12px;cursor:pointer}
+.keyboard-iq-review-list article>button:hover{border-color:var(--iq-gold);color:var(--iq-ink)}
+@media(max-width:620px){.keyboard-iq{margin:10px auto;padding:14px}.keyboard-iq-hero{padding:28px 4px}.keyboard-iq-question{padding:20px 15px}.keyboard-iq-options label{grid-template-columns:18px 28px minmax(0,1fr) 16px;gap:8px;padding:10px}.keyboard-iq-review-list article{grid-template-columns:30px minmax(0,1fr);gap:10px;padding:15px}.keyboard-iq-review-list article>button{grid-column:2;justify-self:start}.keyboard-iq-question-actions button{flex:1}}
+@media(prefers-reduced-motion:reduce){.keyboard-iq-primary,.keyboard-iq-secondary,.keyboard-iq-options label,.keyboard-iq-progress progress::-webkit-progress-value{transition:none}.keyboard-iq-primary:hover:not(:disabled),.keyboard-iq-options label:hover{transform:none}}

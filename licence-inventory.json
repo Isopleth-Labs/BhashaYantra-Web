@@ -1,0 +1,152 @@
+{
+  "scope": "Apache-licensed original source for this publication snapshot. Other files retain their applicable terms.",
+  "copyright_year": 2026,
+  "copyright_notice": "NOTICE",
+  "digest_normalization": "SHA-256 after replacing CRLF with LF",
+  "files": [
+    {
+      "review_id": "03",
+      "path": "app/home/hero-cta.module.css",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "9ccd187d167ccbd93fd406199c4cc91bf1e5376cd515c341edf5399a67e2ee56"
+    },
+    {
+      "review_id": "04",
+      "path": "app/home/hero-rails.module.css",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "108f514b584b4c9bac04b6621cd88a73c1a4c80fa09f151c210a20034ada5847"
+    },
+    {
+      "review_id": "06",
+      "path": "app/play/aligned-prompt-window.ts",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "6e0186204247c3669db425d2363ae6d5fb733a8d93eddf94853c1e4be4b7f477"
+    },
+    {
+      "review_id": "07",
+      "path": "app/play/arena-command.tsx",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "4bd106095592af86b9a7d07837ec64a0579098cdec2f3a36533396b1cc25a8ab"
+    },
+    {
+      "review_id": "09",
+      "path": "app/play/arena-result-data.ts",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "2dc36badd575d2cacd00b305ce7d9950dd7708b1312b5f3b9b68878a4177b537"
+    },
+    {
+      "review_id": "10",
+      "path": "app/play/arena-settings.tsx",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "33160e495e0391f5a45270171db1dadde7e44a5e86863989b6aa255e295a0201"
+    },
+    {
+      "review_id": "11",
+      "path": "app/play/preview-model.ts",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "e644dd6048f18350ad65dcb118c03c82b53119f1d6e90ebcbed05555e1a708a9"
+    },
+    {
+      "review_id": "12",
+      "path": "app/play/practice-score.ts",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "42a87692ee527a35259cee1d03f2d922cdce86cb8eac2b202a0714ad541f8311"
+    },
+    {
+      "review_id": "13",
+      "path": "app/play/prompt-caret-motion.tsx",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "f9a8b4921bd992530a53e6ee2e92899008bf5678862a8c93287c7ceb30651563"
+    },
+    {
+      "review_id": "14",
+      "path": "app/play/race-clock.ts",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "3a3263a511980ebd36b3b5022c0f420352f622f2a7201a98858973a1d20ac9df"
+    },
+    {
+      "review_id": "15",
+      "path": "app/play/shaped-reference.tsx",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "c6fc55932667074002bb1ee7700f627428e6d07e0ada7d9f00de7f65ee5f8cae"
+    },
+    {
+      "review_id": "17",
+      "path": "app/play/training/review.ts",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "96768caad8682a377ee57a6b17acce4629008cbcf893a78c578f2346492448f0"
+    },
+    {
+      "review_id": "18",
+      "path": "app/play/typing-storage.ts",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "67ef2b637d811897df0afb005c3d861b93a0820f919500f01b6e64524d4da0f1"
+    },
+    {
+      "review_id": "19",
+      "path": "app/play/word-editing.ts",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "331d94233c37f9858c9b6378bb10eb32e595cbd66b56f09791ad2edd052e8f6c"
+    },
+    {
+      "review_id": "20",
+      "path": "app/play/word-reference.tsx",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "5cb0843d09835f7c7aa031aaadcb3e6378bc341b675e9f40e30137f62f91765f"
+    },
+    {
+      "review_id": "22",
+      "path": "scripts/typing-storage.test.mjs",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "25d302560737ba69230d88efbcf15c98bc2ca3d480fd7d6f6816834a3b5eecd1"
+    },
+    {
+      "review_id": "23",
+      "path": "experiences/workstation/src/domain/office/office-address-snapshot.ts",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "1c0514c6ae045029249a04e08ce4eaa97cf4e28d8c5bbe475c6147289e6021c0"
+    },
+    {
+      "review_id": "24",
+      "path": "experiences/workstation/src/domain/office/office-recalculation.ts",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "eb98a662845ae8d879b2c1e5f94bd975895e7e0c1f23e8d90cbfbdbdd1bb82da"
+    },
+    {
+      "review_id": "25",
+      "path": "experiences/workstation/src/domain/office/spreadsheet-formula.ts",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "3352b0ea99969b698c1e58583adc0fbc6a1f89904b75360276da02b4186fa89f"
+    },
+    {
+      "review_id": "26",
+      "path": "experiences/workstation/src/domain/office/word-pro-engine.ts",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "60580c8d71dc3a5f1ca4436d8c8077bf9671be655634517db9abb68157083d5e"
+    },
+    {
+      "review_id": "27",
+      "path": "experiences/workstation/src/application/session-clock.ts",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "65ab910e50205a550d65d832a713dba5e5c7015251c145be723858afc91ac368"
+    },
+    {
+      "review_id": "28",
+      "path": "experiences/workstation/src/application/typing-input-cycle.ts",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "d362f6e2d82810738252b735bdf2073271297a1f1975bc3f54bcdfccdde64835"
+    },
+    {
+      "review_id": "33",
+      "path": "backend/supabase/functions/email-health/index.ts",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "5dc0db9dc7eb31a12a7cc89133807dfa1ef20eff9d6723068e3a7bdd3edb323b"
+    },
+    {
+      "review_id": "39",
+      "path": "backend/supabase/tests/fresh-authorization.test.sql",
+      "spdx": "Apache-2.0",
+      "sha256_lf": "9daee027c10a28bedbd88d8bcb5fae16b2840ea752eef959302a6820a63e1f43"
+    }
+  ]
+}

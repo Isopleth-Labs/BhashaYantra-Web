@@ -1,0 +1,13 @@
+name: Language correction
+description: Report a corpus, translation or input mapping issue
+body:
+  - type: markdown
+    attributes:
+      value: Use synthetic data. Contact Isopleth Labs privately about vulnerabilities or account details.
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Include the script, word or key sequence, source reference, and proposed correction.
+    validations:
+      required: true

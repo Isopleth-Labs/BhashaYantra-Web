@@ -1,0 +1,212 @@
+.office-pro {
+  --office-ink: var(--foreground);
+  --office-strong: var(--foreground);
+  --office-muted: var(--muted-foreground);
+  --office-accent: var(--primary);
+  --office-line: var(--border);
+  --office-panel: var(--surface);
+  --office-raised: var(--surface-raised);
+  --office-selected: var(--primary-soft);
+  display: grid;
+  gap: clamp(14px, 1.8vw, 26px);
+  width: 100%;
+  max-width: 1720px;
+  min-width: 0;
+  margin-inline: auto;
+  color: var(--office-ink);
+  font-size: 15px;
+  line-height: 1.48;
+}
+.office-pro :is(button, input, select, summary) { touch-action: manipulation; }
+.office-pro :is(button, input, select, summary, a, [tabindex="0"]):focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.office-pro h1[tabindex="-1"]:focus { outline: none; }
+.office-pro button {
+  min-height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 12px;
+  max-width: 100%;
+  color: var(--office-ink);
+  background: var(--office-panel);
+  border: 1px solid var(--office-line);
+  border-radius: 8px;
+  font: 650 14px/1.2 var(--font-ui);
+  cursor: pointer;
+  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+.office-pro button svg, .office-run-clock > svg, .office-task-panel summary > svg { width: 17px; height: 17px; flex: 0 0 auto; stroke-width: 1.75; }
+.office-pro button:hover:not(:disabled) { border-color: var(--office-accent); background: var(--office-raised); }
+.office-pro button:disabled { opacity: .53; cursor: default; }
+.office-pro :is(input, select) {
+  height: 37px;
+  border: 1px solid var(--office-line);
+  border-radius: 7px;
+  background: var(--office-raised);
+  color: var(--office-ink);
+  padding: 5px 9px;
+  font: 550 14px/1.2 var(--font-ui);
+}
+.office-pro select { max-width: 100%; padding-right: 15px; }
+.office-pro :is(.office-editor-tools, .office-find, .office-editor-status) label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 650; color: var(--office-muted); }
+.office-pro .office-button { min-height: 42px; padding-inline: 13px; }
+.office-pro .office-primary {
+  min-height: 44px; padding: 10px 16px; color: var(--primary-foreground); background: var(--primary); border-color: var(--primary);
+}
+.office-pro .office-primary:hover:not(:disabled) { color: var(--primary-foreground); background: var(--primary-hover); }
+.office-pro .office-back { justify-self: start; padding-inline: 0; background: transparent; border-color: transparent; color: var(--office-muted); }
+.office-pro .office-back:hover:not(:disabled) { color: var(--office-ink); border-color: transparent; background: transparent; }
+.office-pro :is(.office-pro-hero, .office-pro-paper-header, .office-run-header) {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 18px 28px; min-width: 0;
+}
+.office-pro :is(.office-pro-hero, .office-pro-paper-header, .office-run-header) p { color: var(--office-muted); margin: 5px 0 0; font-size: clamp(14px, 1.1vw, 17px); }
+.office-pro .office-pro-hero h1, .office-pro .office-pro-paper-header h1 {
+  margin: 4px 0 0; font: 650 clamp(2.2rem, 4vw, 4.65rem)/1.02 "Cormorant Garamond", Georgia, serif; letter-spacing: -.036em;
+}
+.office-pro .office-pro-paper-header h1[lang="hi"] { font: 600 clamp(1.9rem, 3.4vw, 3.7rem)/1.2 "Noto Serif Devanagari", "Nirmala UI", serif; letter-spacing: normal; }
+.office-pro .office-pro-kicker { display: flex; gap: 7px; align-items: center; color: var(--office-accent); font-weight: 690; font-size: 13px; }
+.office-pro .office-pro-kicker svg { width: 15px; height: 15px; }
+.office-pro .office-pro-hero { padding: clamp(16px, 2.6vw, 36px) 0 clamp(5px, 1vw, 14px); border-bottom: 1px solid var(--office-line); }
+.office-pro .office-pro-hero .office-primary { align-self: center; }
+.office-pro:has(.office-pro-hero) { max-width: 1480px; }
+.office-pro .office-pro-track-switch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.office-pro .office-pro-track-switch button {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; min-height: 70px; align-items: center; justify-items: start; text-align: left; gap: 12px; padding: 12px 14px;
+}
+.office-pro .office-pro-track-switch button[aria-pressed="true"] { background: var(--office-selected); border-color: var(--office-accent); }
+.office-pro .office-track-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 9px; background: var(--office-raised); color: var(--office-accent); }
+.office-pro .office-pro-track-switch button strong, .office-pro .office-pro-track-switch button small { display: block; }
+.office-pro .office-pro-track-switch button strong { font-size: 17px; }
+.office-pro .office-pro-track-switch button small { margin-top: 3px; font-size: 13px; color: var(--office-muted); font-weight: 550; }
+.office-pro .office-track-selected { color: var(--office-accent); }
+
+.office-pro .office-pro-catalog { min-width: 0; display: grid; gap: 12px; }
+.office-pro .office-pro-catalog > header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px; }
+.office-pro .office-pro-catalog h2, .office-pro .office-result-card h2, .office-pro .office-data-entry h2 { margin: 0; font-size: clamp(1.3rem, 1.4vw, 1.65rem); font-weight: 680; line-height: 1.28; }
+.office-pro .office-pro-catalog p { margin: 2px 0 0; color: var(--office-muted); font-size: 14px; }
+.office-pro .office-catalog-switch { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--office-line); border-radius: 10px; background: var(--office-panel); }
+.office-pro .office-catalog-switch button { min-height: 35px; border-color: transparent; background: transparent; }
+.office-pro .office-catalog-switch button[aria-pressed="true"] { background: var(--office-selected); border-color: var(--office-line); color: var(--office-ink); }
+.office-pro .office-lesson-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.office-pro .office-lesson { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; width: 100%; text-align: left; gap: 12px; min-height: 64px; padding-inline: 14px; }
+.office-pro .office-lesson-number { font-size: 14px; font-weight: 700; color: var(--office-accent); font-variant-numeric: tabular-nums; }
+.office-pro .office-lesson-name { display: flex; flex-direction: column; gap: 4px; }
+.office-pro .office-lesson-name strong { font-size: 16px; font-weight: 650; }
+.office-pro .office-lesson-name [lang="hi"] { font-family: "Nirmala UI", "Noto Serif Devanagari", sans-serif; }
+.office-pro .office-lesson-name small { font-size: 13px; color: var(--office-muted); }
+.office-pro .office-lesson > svg { color: var(--office-accent); }
+
+.office-pro .office-pro-paper-header { align-items: center; padding-block-end: 12px; }
+.office-pro .office-pro-paper-header a { color: var(--office-accent); text-underline-offset: 2px; }
+.office-pro .office-run-header {
+  padding-block: 4px 12px; border-bottom: 1px solid var(--office-line); align-items: center; 
+}
+.office-pro .office-run-header h1 { font-size: clamp(1.38rem, 2.2vw, 2.5rem); line-height: 1.18; font-weight: 700; margin: 2px 0 0; overflow-wrap: anywhere; }
+.office-pro .office-run-header h1[lang="hi"] { font-family: "Noto Serif Devanagari", "Nirmala UI", serif; line-height: 1.39; }
+.office-pro :is(.office-run-actions, .office-run-tools, .office-result-actions) { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.office-pro .office-run-actions { justify-content: end; }
+.office-pro .office-run-tools { margin-block: -10px -5px; }
+.office-pro .office-run-tools > span { font-size: 13px; color: var(--office-muted); }
+.office-pro .office-run-clock { display: flex; align-items: center; gap: 9px; min-height: 45px; padding: 5px 11px; color: var(--office-accent); border: 1px solid var(--office-line); border-radius: 8px; background: var(--office-panel); }
+.office-pro .office-run-clock > div { display: flex; flex-direction: column; }
+.office-pro .office-run-clock strong { color: var(--office-ink); font-size: 16px; font-variant-numeric: tabular-nums; line-height: 1; }
+.office-pro .office-run-clock span { font-size: 11px; font-weight: 650; color: var(--office-muted); }
+.office-pro .office-run-clock[data-urgent] { border-color: var(--danger); }
+.office-pro .office-run-clock[data-urgent] strong { color: var(--danger); }
+.office-pro .office-run-grid { min-width: 0; display: grid; gap: clamp(12px, 1.4vw, 20px); align-items: start; }
+.office-pro .office-run-with-tasks { grid-template-columns: minmax(0, 1fr) clamp(255px, 21vw, 350px); }
+.office-pro .office-run-with-tasks .office-task-panel { grid-column: 2; grid-row: 1; }
+.office-pro .office-run-with-tasks .office-work-surface { grid-column: 1; grid-row: 1; }
+.office-pro .office-work-surface { min-width: 0; }
+.office-pro .office-task-panel {
+  min-width: 0; align-self: start; border: 1px solid var(--office-line); border-radius: 12px; background: var(--office-panel);
+}
+.office-pro .office-task-panel summary {
+  display: flex; align-items: center; gap: 9px; min-height: 50px; padding: 10px 13px; font-size: 16px; font-weight: 700; list-style: none; cursor: pointer;
+}
+.office-pro .office-task-panel summary::-webkit-details-marker { display: none; }
+.office-pro .office-task-panel summary > svg { color: var(--office-accent); }
+.office-pro .office-task-panel summary small { margin-inline-start: auto; color: var(--office-accent); font-size: 12px; font-weight: 650; }
+.office-pro .office-task-panel summary::after { content: ""; flex: 0 0 6px; height: 6px; border-right: 1px solid var(--office-muted); border-bottom: 1px solid var(--office-muted); transform: rotate(-45deg); }
+.office-pro .office-task-panel[open] summary::after { transform: rotate(45deg); }
+.office-pro .office-task-panel[open] summary { border-bottom: 1px solid var(--office-line); }
+.office-pro .office-task-panel ol { display: grid; gap: 0; margin: 0; padding: 0 13px; list-style: none; counter-reset: assignment; }
+.office-pro .office-task-panel li { counter-increment: assignment; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: 10px; padding: 10px 0; font-size: 15px; }
+.office-pro .office-task-panel li + li { border-top: 1px solid var(--office-line); }
+.office-pro .office-task-panel li::before { content: counter(assignment); color: var(--office-accent); font-weight: 700; font-size: 13px; }
+.office-pro .office-task-panel li small { min-width: 19px; place-self: start end; text-align: center; border-radius: 5px; color: var(--office-muted); background: var(--office-raised); font-size: 12px; font-weight: 700; }
+.office-pro .office-task-note { margin: 0; padding: 9px 13px 11px; color: var(--office-muted); font-size: 13px; border-top: 1px solid var(--office-line); }
+
+.office-pro .office-pro-editor { overflow: clip; background: var(--office-panel); border: 1px solid var(--office-line); border-radius: 11px; }
+.office-pro .office-editor-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--office-line); }
+.office-pro :is(.office-editor-tabs, .office-editor-actions, .office-format-buttons) { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.office-pro .office-editor-tabs button { border-color: transparent; }
+.office-pro .office-editor-tabs button[aria-pressed="true"], .office-pro .office-format-buttons button[aria-pressed="true"] { border-color: var(--office-accent); background: var(--office-selected); }
+.office-pro .office-editor-tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 7px 10px; min-inline-size: 0; margin: 0; padding: 9px 12px 12px; border: 0; border-bottom: 1px solid var(--office-line); }
+.office-pro .office-editor-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px 15px; min-height: 42px; padding: 4px 12px; color: var(--office-muted); font-size: 13px; }
+.office-pro .office-editor-status:has(label) label { flex-direction: row; align-items: center; gap: 6px; }
+.office-pro .office-editor-status select { height: 30px; }
+
+.office-pro .office-data-entry { display: grid; min-width: 0; align-items: start; gap: 16px; }
+.office-pro .office-data-entry h2 { margin-block-end: 7px; }
+.office-pro .office-data-table { overflow-x: auto; border: 1px solid var(--office-line); border-radius: 10px; }
+.office-pro .office-data-table table { width: 100%; border-collapse: collapse; font-size: 14px; background: var(--office-panel); }
+.office-pro .office-data-table :is(th, td) { padding: 7px 10px; min-width: 110px; text-align: left; }
+.office-pro .office-data-table th { min-width: 68px; background: var(--office-raised); font-weight: 680; }
+.office-pro .office-data-table :is(th, td) + :is(th, td), .office-pro .office-data-table :is(thead, tbody, tr) + :is(tbody, tr) { border-inline-start: 1px solid var(--office-line); }
+.office-pro .office-data-table tbody tr { border-block-start: 1px solid var(--office-line); }
+.office-pro .office-data-table td input, .office-pro .office-data-table td select { width: 100%; min-width: 126px; }
+.office-pro .office-result-card { padding: clamp(13px, 2vw, 23px); border: 1px solid var(--office-line); background: var(--office-panel); border-radius: 12px; }
+.office-pro .office-result-mark { display: grid; gap: 1px; flex-shrink: 0; text-align: right; }
+.office-pro .office-result-mark > strong { font-size: clamp(2rem, 3.8vw, 3.7rem); line-height: 1; font-variant-numeric: tabular-nums; color: var(--office-accent); }
+.office-pro .office-result-mark small { font-size: 55%; color: var(--office-muted); }
+.office-pro .office-result-mark > span { color: var(--office-muted); font-size: 13px; }
+.office-pro .office-criteria-results { margin: 9px 0 0; padding: 0; list-style: none; }
+.office-pro .office-criteria-results li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: start; font-size: 15px; padding: 10px 0; border-top: 1px solid var(--office-line); }
+.office-pro .office-criteria-results strong[data-earned="true"] { color: var(--success); }
+.office-pro .office-criteria-results strong[data-earned="false"] { color: var(--office-muted); }
+.office-pro .office-data-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 12px 0 0; }
+.office-pro .office-data-metrics > div { border: 1px solid var(--office-line); padding: 10px; border-radius: 8px; }
+.office-pro .office-data-metrics dt { color: var(--office-muted); font-size: 14px; }
+.office-pro .office-data-metrics dd { font-size: 18px; font-weight: 700; margin: 2px 0 0; }
+.office-pro .office-notice { margin: 0; color: var(--office-muted); font-size: 14px; }
+.office-pro .office-notice:empty { display: none; }
+
+.office-pro .office-learning-phase { display: grid; gap: 8px; margin-block: 8px 12px; }
+.office-pro .office-learning-phase h3 { margin: 0; color: var(--office-accent); font-size: 15px; font-weight: 710; letter-spacing: .015em; }
+.office-pro .office-curriculum-progress { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; color: var(--office-muted); font-size: 14px; }
+.office-pro .office-curriculum-progress progress { width: clamp(108px, 22vw, 260px); height: 8px; accent-color: var(--office-accent); }
+.office-pro :where(.office-learning-objective, .office-entry-document) { padding: 14px 16px; border: 1px solid var(--office-line); border-radius: 10px; background: var(--office-panel); }
+.office-pro .office-learning-objective h2 { margin: 0; font-size: 16px; font-weight: 710; }
+.office-pro :where(.office-learning-objective, .office-entry-document) p { margin: 5px 0; color: var(--office-muted); }
+.office-pro .office-lesson-guide { border-top: 1px solid var(--office-line); padding: 4px 12px 8px; color: var(--office-muted); }
+.office-pro .office-lesson-guide summary { display: list-item; min-height: auto; padding: 8px 0; border-bottom: 0; font-size: 14px; list-style: revert; cursor: pointer; }
+.office-pro .office-lesson-guide summary::after { content: none; }
+.office-pro .office-lesson-guide ul { margin: 4px 0; padding-inline-start: 20px; list-style: disc; }
+.office-pro .office-lesson-guide li { display: list-item; padding: 4px 0; border: 0; font-size: 14px; }
+.office-pro .office-lesson-guide li::before { content: none; }
+.office-pro .office-field-review { margin-top: 13px; padding-inline: 0; }
+.office-pro .office-criteria-results li small { display: block; color: var(--office-muted); margin-top: 4px; font-size: 13px; }
+.office-pro .office-assessment-note { color: var(--office-muted); margin: 0; }
+
+@media (max-width: 1120px) {
+  .office-pro .office-run-with-tasks { grid-template-columns: minmax(0, 1fr); }
+  .office-pro .office-run-with-tasks :is(.office-task-panel, .office-work-surface) { grid-row: auto; grid-column: auto; }
+}
+@media (max-width: 680px) {
+  .office-pro { gap: 14px; }
+  .office-pro :is(.office-pro-hero, .office-pro-paper-header, .office-run-header) { flex-wrap: wrap; align-items: start; }
+  .office-pro .office-pro-track-switch { gap: 5px; }
+  .office-pro .office-pro-track-switch button { grid-template-columns: 1fr; justify-items: center; text-align: center; gap: 5px; min-height: 64px; padding: 8px 4px; }
+  .office-pro .office-track-icon { width: 26px; height: 26px; }
+  .office-pro .office-pro-track-switch button strong { font-size: 14px; }
+  .office-pro .office-pro-track-switch button small, .office-pro .office-track-selected { display: none; }
+  .office-pro .office-lesson-list { grid-template-columns: minmax(0, 1fr); }
+  .office-pro .office-run-tools { margin-block: 0; }
+  .office-pro .office-run-actions { justify-content: start; }
+  .office-pro .office-editor-tools button, .office-pro .office-editor-tools :is(select, input) { min-height: 42px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .office-pro button { transition: none; }
+}

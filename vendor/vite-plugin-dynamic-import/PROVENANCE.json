@@ -1,0 +1,99 @@
+{
+  "formatVersion": 1,
+  "checkpoint": "2026-10-07",
+  "hashAlgorithm": "SHA-256",
+  "lineEndings": "LF; enforced by package-local .gitattributes",
+  "upstream": {
+    "name": "vite-plugin-dynamic-import",
+    "version": "1.6.0",
+    "repository": "https://github.com/vite-plugin/vite-plugin-dynamic-import",
+    "gitCommit": "93b09570c88c0c6e61c3cc34cb1d00e7d759a47d",
+    "tarball": "https://registry.npmjs.org/vite-plugin-dynamic-import/-/vite-plugin-dynamic-import-1.6.0.tgz",
+    "npmIntegrity": "sha512-TM0sz70wfzTIo9YCxVFwS8OA9lNREsh+0vMHGSkWDTZ7bgd1Yjs5RV8EgB634l/91IsXJReg0xtmuQqP0mf+rg=="
+  },
+  "reason": {
+    "advisory": "https://github.com/advisories/GHSA-vfj7-8cjw-p6xm",
+    "removedChain": [
+      "fast-glob",
+      "micromatch",
+      "braces"
+    ],
+    "replacement": "tinyglobby@0.2.17",
+    "compatibility": "expandDirectories:false preserves fast-glob scanning defaults"
+  },
+  "files": [
+    {
+      "forkPath": ".gitattributes",
+      "forkSha256": "a79691a93b46e49ce460c26ef22afcc03d6eca1e63bf2edbc20e96159510f6c9",
+      "change": "added maintenance/provenance documentation"
+    },
+    {
+      "forkPath": "LICENSE.txt",
+      "forkSha256": "4daa59a496ede97b6616b7e71724160c7a61b8945c7b17413b37e747fe6bbfce",
+      "upstreamPath": "LICENSE",
+      "upstreamSha256": "4daa59a496ede97b6616b7e71724160c7a61b8945c7b17413b37e747fe6bbfce",
+      "change": "unchanged"
+    },
+    {
+      "forkPath": "package.json",
+      "forkSha256": "974729c55c01f1e554410e89c136e6eda2c61089e26008b07fe5ad2fcd060d2b",
+      "upstreamPath": "package.json",
+      "upstreamSha256": "d06ccdc49f83c42301878ccb5aa8e2c8df9224e8ee7d2e0eb2af0ea64edb3a9e",
+      "change": "private fork metadata and scanner dependency"
+    },
+    {
+      "forkPath": "README.md",
+      "forkSha256": "15f5059b04148bec7be85a885096d1374945079cb1cddb158956fe4218b2c922",
+      "change": "added maintenance/provenance documentation"
+    },
+    {
+      "forkPath": "lib/dynamic-import-to-glob.d.ts",
+      "forkSha256": "ea6442407b0f73a006b330239c9288f339cb28167a1ebfdfd901cb710519173c",
+      "upstreamPath": "dist/dynamic-import-to-glob.d.ts",
+      "upstreamSha256": "ea6442407b0f73a006b330239c9288f339cb28167a1ebfdfd901cb710519173c",
+      "change": "unchanged"
+    },
+    {
+      "forkPath": "lib/index.d.ts",
+      "forkSha256": "e611a6cc5789363832c9f70e44ab27af5dac91e6f15173e57bd66d32296607b4",
+      "upstreamPath": "dist/index.d.ts",
+      "upstreamSha256": "e611a6cc5789363832c9f70e44ab27af5dac91e6f15173e57bd66d32296607b4",
+      "change": "unchanged"
+    },
+    {
+      "forkPath": "lib/index.js",
+      "forkSha256": "7665c9468e4331eb9d2e471e9c1df203a7fc15df4b73c47e141fe0e00d8b858b",
+      "upstreamPath": "dist/index.js",
+      "upstreamSha256": "b1e802a8aaeb2bb7d14ccf39529c42740101ab3977d7a7e70638d19ef0c3301a",
+      "change": "scanner import and one globSync invocation"
+    },
+    {
+      "forkPath": "lib/index.mjs",
+      "forkSha256": "1034396cb339bf686e4400a1688d17344e495af45e0ba10a8f92354acca646a7",
+      "upstreamPath": "dist/index.mjs",
+      "upstreamSha256": "fb73e06eaba3e63e7dd5bf8ca1c41d7263dcada411924b3d383a16ebf2c140e8",
+      "change": "scanner import and one globSync invocation"
+    },
+    {
+      "forkPath": "lib/resolve.d.ts",
+      "forkSha256": "9dc9844397011c68b0e207baf1fbba2fafd91455b7f43c8e8a03530930d1f1e0",
+      "upstreamPath": "dist/resolve.d.ts",
+      "upstreamSha256": "9dc9844397011c68b0e207baf1fbba2fafd91455b7f43c8e8a03530930d1f1e0",
+      "change": "unchanged"
+    },
+    {
+      "forkPath": "lib/types.d.ts",
+      "forkSha256": "5d303afe2aaf7e67cda351c4763439b338da965301c71f74fa6246d6e092d712",
+      "upstreamPath": "dist/types.d.ts",
+      "upstreamSha256": "5d303afe2aaf7e67cda351c4763439b338da965301c71f74fa6246d6e092d712",
+      "change": "unchanged"
+    },
+    {
+      "forkPath": "lib/utils.d.ts",
+      "forkSha256": "b3215962e2a7b70c5f15d1aa8362cd8bbca2688b2e759ca2c9ad45ef494b4ff5",
+      "upstreamPath": "dist/utils.d.ts",
+      "upstreamSha256": "b3215962e2a7b70c5f15d1aa8362cd8bbca2688b2e759ca2c9ad45ef494b4ff5",
+      "change": "unchanged"
+    }
+  ]
+}

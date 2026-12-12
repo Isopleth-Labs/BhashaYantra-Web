@@ -1,0 +1,79 @@
+{
+  "name": "sites-project",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "node scripts/dev-local.mjs",
+    "dev:website": "vinext dev",
+    "workstation:install": "npm ci --prefix experiences/workstation",
+    "workstation:preflight": "node --experimental-strip-types scripts/workstation-preflight.mjs",
+    "backend:check": "tsc --project backend/tsconfig.json && node scripts/backend-boundary.mjs",
+    "backend:test": "node --test scripts/backend-contract.test.mjs scripts/backend-boundary.test.mjs",
+    "workstation:check": "npm run check --prefix experiences/workstation && node scripts/workstation-boundary.mjs",
+    "workstation:build": "node scripts/workstation-boundary.mjs && npm run build --prefix experiences/workstation && node scripts/stage-workstation.mjs && node scripts/workstation-boundary.mjs --built",
+    "build": "npm run workstation:build && vinext build",
+    "start": "vite preview --host 127.0.0.1 --strictPort",
+    "lint": "eslint . --ignore-pattern dist --ignore-pattern .next --max-warnings 0",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test scripts/repository-safety.test.mjs scripts/client-boundary.test.mjs scripts/contact-draft.test.mjs scripts/security-headers.test.mjs scripts/scrollcraft-lifecycle.test.mjs scripts/next-lint-regression.test.mjs scripts/dynamic-import-regression.test.mjs scripts/focus-preview.test.mjs scripts/focus-workspace.test.mjs scripts/workstation-boundary.test.mjs scripts/typing-engine.test.mjs scripts/typing-storage.test.mjs scripts/arena-corpus.test.mjs scripts/arena-training.test.mjs scripts/arena-race-text.test.mjs scripts/arena-result-data.test.mjs scripts/arena-absolute.test.mjs scripts/backend-contract.test.mjs scripts/backend-boundary.test.mjs",
+    "check": "npm run typecheck && npm run lint && npm test && npm run backend:check && node scripts/repository-safety.mjs && npm run security:client && npm run workstation:check",
+    "security:check": "node scripts/repository-safety.mjs --tracked",
+    "security:test": "node --test scripts/repository-safety.test.mjs",
+    "security:client": "node scripts/client-boundary.mjs",
+    "security:built": "node scripts/client-boundary.mjs --built"
+  },
+  "dependencies": {
+    "@designcodeio/threeui": "^1.1.0",
+    "@gsap/react": "^2.1.2",
+    "@phosphor-icons/react": "^2.1.10",
+    "animejs": "^4.5.0",
+    "gsap": "^3.15.0",
+    "locomotive-scroll": "^5.0.1",
+    "motion": "^13.1.1",
+    "next": "16.4.6",
+    "react": "19.2.9",
+    "react-dom": "19.2.9",
+    "three": "^0.185.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "1.66.0",
+    "@cloudflare/workers-types": "5.20261023.1",
+    "@next/eslint-plugin-next": "file:vendor/next-eslint-plugin",
+    "@openai/sites-vite-plugin": "^0.1.0 || ^0.2.0",
+    "@tailwindcss/postcss": "4.2.1",
+    "@types/node": "22.19.19",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "6.0.2",
+    "@vitejs/plugin-rsc": "0.5.34",
+    "eslint": "9.39.4",
+    "eslint-config-next": "16.3.6",
+    "playwright-core": "^1.62.1",
+    "react-server-dom-webpack": "19.2.9",
+    "tailwindcss": "4.2.1",
+    "typescript": "5.9.3",
+    "vinext": "1.0.0",
+    "vite": "8.2.4",
+    "vite-plugin-dynamic-import": "file:vendor/vite-plugin-dynamic-import",
+    "wrangler": "4.154.0"
+  },
+  "overrides": {
+    "@next/eslint-plugin-next": "$@next/eslint-plugin-next",
+    "vite-plugin-dynamic-import": "$vite-plugin-dynamic-import",
+    "miniflare": {
+      "sharp": "0.35.5"
+    },
+    "vinext": {
+      "image-size": "2.0.4"
+    },
+    "cross-spawn": "7.1.1",
+    "terser": "5.51.3",
+    "ws": "8.23.0",
+    "fflate": "0.7.5",
+    "minimatch@11": "11.0.10"
+  },
+  "type": "module"
+}

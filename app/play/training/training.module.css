@@ -1,0 +1,33 @@
+.body { display: grid; align-content: start; gap: 1rem; color: var(--text); }
+.body p, .body fieldset, .body pre { margin: 0; }
+.body label { display: grid; gap: .35rem; }
+.body label, .body details { font-size: .95rem; }
+.body :is(input:not([type=radio]), textarea, select) {
+  width: 100%; padding: .65rem .8rem; color: var(--text); background: var(--surface);
+  border: 1px solid var(--line); border-radius: .35rem; font: inherit;
+}
+.body :is(select, input, textarea, button, summary):focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.body fieldset { padding: 0; border: 0; }
+.body legend, .body small, .meta { color: var(--muted); }
+.body .choice { display: inline-flex; align-items: center; gap: .4rem; padding: .5rem .85rem .5rem 0; }
+.body input[type=radio] { accent-color: var(--gold); }
+.body button { justify-self: start; padding: .55rem .85rem; border: 1px solid var(--line); border-radius: .35rem; color: var(--text); }
+.body .action { background: var(--gold); border-color: var(--gold); color: var(--gold-ink); font-weight: 650; }
+.body .link { background: transparent; padding-inline: 0; border: none; color: var(--gold); }
+.body button:disabled { opacity: .55; }
+.feedback, .sample { padding: .7rem 1rem; border-inline-start: 2px solid var(--gold); background: var(--surface); }
+.feedback p { margin-top: .45rem; }
+.sample { white-space: pre-wrap; overflow-wrap: anywhere; }
+.row, .keyGrid { display: flex; gap: .55rem .85rem; align-items: end; flex-wrap: wrap; }
+.row label { flex: 1 1 8rem; min-width: 0; }
+.body details p { margin-block-start: .6rem; }
+.meta { text-transform: capitalize; }
+
+.keycaps { display: flex; flex-wrap: wrap; gap: .5rem; }
+.keycaps kbd {
+  display: inline-grid; place-items: center; min-width: 2.75rem; min-height: 2.75rem;
+  padding: .35rem .65rem; border: 1px solid var(--line); border-radius: .35rem;
+  background: var(--surface); color: var(--muted); font: 600 1.1rem/1 system-ui, sans-serif;
+}
+.keycaps kbd[data-step=active] { border-color: var(--gold); color: var(--gold); }
+.keycaps kbd[data-step=matched] { color: var(--text); }

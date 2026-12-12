@@ -1,0 +1,58 @@
+.button {
+  display: inline-flex;
+  min-height: 50px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font: 600 15px/1.4 var(--font-ui), sans-serif;
+  white-space: nowrap;
+  transition: background-color 150ms ease-out, border-color 150ms ease-out;
+}
+
+.button svg {
+  flex: none;
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+}
+
+.primary {
+  background-color: color-mix(in srgb, var(--gold) 48%, var(--cream));
+  color: var(--ink);
+}
+
+.secondary {
+  background-color: var(--ink);
+  border-color: color-mix(in srgb, var(--paper) 38%, var(--ink));
+  color: var(--paper);
+}
+
+@media (hover: hover) {
+  .primary:hover {
+    background-color: color-mix(in srgb, var(--gold) 38%, var(--cream));
+  }
+
+  .secondary:hover {
+    background-color: color-mix(in srgb, var(--paper) 7%, var(--ink));
+    border-color: color-mix(in srgb, var(--paper) 50%, var(--ink));
+  }
+}
+
+.primary:active {
+  background-color: color-mix(in srgb, var(--gold) 65%, var(--cream));
+}
+
+.secondary:active {
+  background-color: color-mix(in srgb, var(--paper) 3%, var(--ink));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button {
+    transition: none;
+  }
+}

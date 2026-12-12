@@ -1,0 +1,1 @@
+# No ignored secret findings in the release snapshot.

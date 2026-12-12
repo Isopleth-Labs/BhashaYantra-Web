@@ -1,0 +1,269 @@
+{
+  "schema": 1,
+  "policy": "focus-prefix-v1",
+  "origin": "Original independent gold vectors. 12 seconds makes each five-grapheme-equivalent WPM numerator an exact numeric expectation.",
+  "elapsedMs": 12000,
+  "columns": [
+    "typed",
+    "attempted",
+    "correct",
+    "substitutions",
+    "extras",
+    "omissions",
+    "unreached"
+  ],
+  "vectors": [
+    {
+      "id": "exact",
+      "reference": "amber clay",
+      "input": "amber clay",
+      "expected": [
+        10,
+        10,
+        10,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "all-wrong",
+      "reference": "lint",
+      "input": "XXXX",
+      "expected": [
+        4,
+        4,
+        0,
+        4,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "missing-character",
+      "reference": "amber clay",
+      "input": "ambr clay",
+      "expected": [
+        9,
+        10,
+        9,
+        0,
+        0,
+        1,
+        0
+      ]
+    },
+    {
+      "id": "missing-word",
+      "reference": "ash elm moon rises",
+      "input": "ash moon rises",
+      "expected": [
+        14,
+        18,
+        14,
+        0,
+        0,
+        4,
+        0
+      ]
+    },
+    {
+      "id": "extra-repeated-word",
+      "reference": "ink oak ash",
+      "input": "ink ink oak ash",
+      "expected": [
+        15,
+        11,
+        11,
+        0,
+        4,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "repeated-word-omission",
+      "reference": "ash ash moon rises",
+      "input": "ash moon rises",
+      "expected": [
+        14,
+        18,
+        14,
+        0,
+        0,
+        4,
+        0
+      ]
+    },
+    {
+      "id": "transposition",
+      "reference": "brim",
+      "input": "birm",
+      "expected": [
+        4,
+        4,
+        3,
+        0,
+        1,
+        1,
+        0
+      ]
+    },
+    {
+      "id": "case",
+      "reference": "Zinc",
+      "input": "zinc",
+      "expected": [
+        4,
+        4,
+        3,
+        1,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "punctuation",
+      "reference": "wait.",
+      "input": "wait?",
+      "expected": [
+        5,
+        5,
+        4,
+        1,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "extra-space",
+      "reference": "a b",
+      "input": "a  b",
+      "expected": [
+        4,
+        3,
+        3,
+        0,
+        1,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "missing-space",
+      "reference": "a b",
+      "input": "ab",
+      "expected": [
+        2,
+        3,
+        2,
+        0,
+        0,
+        1,
+        0
+      ]
+    },
+    {
+      "id": "trailing-space",
+      "reference": "plum",
+      "input": "plum ",
+      "expected": [
+        5,
+        4,
+        4,
+        0,
+        1,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "partial-final-word",
+      "reference": "amber clay",
+      "input": "amber cl",
+      "expected": [
+        8,
+        8,
+        8,
+        0,
+        0,
+        0,
+        2
+      ]
+    },
+    {
+      "id": "empty",
+      "reference": "rain",
+      "input": "",
+      "expected": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        4
+      ]
+    },
+    {
+      "id": "normalized-accent",
+      "reference": "café",
+      "input": "café",
+      "expected": [
+        4,
+        4,
+        4,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "emoji",
+      "reference": "a👩‍🔬b",
+      "input": "a👩‍🔬x",
+      "expected": [
+        3,
+        3,
+        2,
+        1,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "line-break",
+      "reference": "a\r\nb",
+      "input": "a\nb",
+      "expected": [
+        3,
+        3,
+        3,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "ambiguous-short-anchor",
+      "reference": "ash elm fir",
+      "input": "ash fir",
+      "expected": [
+        7,
+        7,
+        4,
+        3,
+        0,
+        0,
+        4
+      ]
+    }
+  ]
+}

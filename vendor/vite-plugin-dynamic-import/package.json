@@ -1,0 +1,29 @@
+{
+  "name": "vite-plugin-dynamic-import",
+  "version": "1.6.0-bhashayantra.1",
+  "private": true,
+  "description": "BhashaYantra security fork of vite-plugin-dynamic-import 1.6.0",
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.mjs",
+      "require": "./lib/index.js"
+    },
+    "./dist/*": "./lib/*",
+    "./*": "./*"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/vite-plugin/vite-plugin-dynamic-import.git"
+  },
+  "license": "MIT",
+  "files": ["lib", "LICENSE.txt", "README.md", "PROVENANCE.json"],
+  "dependencies": {
+    "acorn": "^8.12.1",
+    "es-module-lexer": "^1.5.4",
+    "magic-string": "^0.30.11",
+    "tinyglobby": "0.2.17"
+  }
+}

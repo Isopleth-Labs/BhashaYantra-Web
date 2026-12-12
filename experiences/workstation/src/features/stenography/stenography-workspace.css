@@ -1,0 +1,555 @@
+/* Task-first studio. These scoped rules supersede the retained desktop density
+   without changing other workstation tools or their typography preferences. */
+.steno-studio.steno-premium {
+  --steno-ease: var(--workspace-ease, cubic-bezier(.22, 1, .36, 1));
+  width: min(1440px, 100%);
+  min-width: 0;
+  gap: 24px;
+  margin: 0 auto;
+  padding: 16px 0 40px;
+  color: var(--foreground);
+  font: 400 16px/1.55 var(--font-ui);
+  container: steno / inline-size;
+}
+
+.steno-studio.steno-premium :is(h1, h2, h3, button, select, summary) {
+  font-family: var(--font-ui);
+}
+.steno-studio.steno-premium :is(button, select) { font-size: 15px; }
+.steno-studio.steno-premium select { font-size: 16px; }
+.steno-studio.steno-premium :is(button, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.steno-studio.steno-premium :is(button, select):disabled { cursor: not-allowed; }
+.steno-studio.steno-premium :is(button, select, textarea) { max-width: 100%; }
+.steno-studio.steno-premium svg { width: 18px; height: 18px; stroke-width: 1.5; flex: 0 0 auto; }
+.steno-studio.steno-premium .app-button {
+  height: auto;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.steno-studio.steno-premium .app-button-content {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  color: inherit;
+  font: inherit;
+  letter-spacing: 0;
+  white-space: normal;
+}
+
+.steno-studio.steno-premium .steno-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+  margin: 0;
+  padding: 8px 2px 12px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  animation: none;
+}
+.steno-studio.steno-premium .page-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  text-transform: none;
+}
+.steno-studio.steno-premium .steno-hero h1 {
+  margin: 8px 0 8px;
+  font-family: var(--font-ui);
+  font-size: clamp(30px, 1.2vw + 12px, 38px);
+  line-height: 1.18;
+  font-weight: 600;
+  letter-spacing: -.025em;
+}
+.steno-studio.steno-premium .steno-title-mask { display: block; overflow: hidden; padding: .13em .04em; margin: -.13em -.04em; color: var(--foreground); }
+.steno-studio.steno-premium .steno-title-mask > span { display: block; }
+.steno-studio.steno-premium .steno-hero p {
+  max-width: 60ch;
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 16px;
+  line-height: 1.65;
+}
+.steno-studio.steno-premium .steno-hero-meta {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+  flex: 0 0 auto;
+}
+.steno-studio.steno-premium .steno-local-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  flex-basis: 100%;
+  justify-content: flex-end;
+}
+.steno-studio.steno-premium .steno-local-note svg { width: 16px; height: 16px; }
+.steno-studio.steno-premium .steno-session-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--foreground);
+  background: var(--surface);
+  font-size: 14px;
+  font-weight: 600;
+  transition: background 180ms var(--steno-ease), border-color 180ms var(--steno-ease);
+}
+.steno-studio.steno-premium .steno-session-status > span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted-foreground);
+  box-shadow: none;
+  animation: none;
+}
+.steno-studio.steno-premium .steno-session-status:is(.dictation, .transcription, .result) > span { background: var(--success); }
+.steno-studio.steno-premium .steno-session-status.dictation { border-color: color-mix(in srgb, var(--success) 42%, var(--border)); }
+
+.steno-studio.steno-premium .steno-briefing {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: none;
+}
+.steno-studio.steno-premium .steno-section-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+.steno-studio.steno-premium .steno-step-label {
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+.steno-studio.steno-premium .steno-section-heading h2 {
+  margin: 4px 0 0;
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -.02em;
+}
+.steno-studio.steno-premium .steno-section-heading > span { color: var(--muted-foreground); font-size: 14px; }
+.steno-studio.steno-premium .steno-environment-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.steno-studio.steno-premium .steno-environment-grid > button {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  min-height: 80px;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 20px;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground);
+  box-shadow: none;
+  transition: border-color 210ms var(--steno-ease), box-shadow 210ms var(--steno-ease), transform 210ms var(--steno-ease);
+}
+.steno-studio.steno-premium .steno-environment-grid > button > svg {
+  width: 18px;
+  height: 18px;
+  padding: 10px;
+  box-sizing: content-box;
+  border-radius: 8px;
+  color: var(--muted-foreground);
+  background: transparent;
+  transition: color 160ms var(--steno-ease), transform 160ms var(--steno-ease);
+}
+.steno-studio.steno-premium .steno-environment-grid strong { margin: 0; font-size: 16px; line-height: 1.4; font-weight: 600; }
+.steno-studio.steno-premium .steno-environment-grid em { margin-top: 4px; font-size: 14px; line-height: 1.55; color: var(--muted-foreground); }
+.steno-studio.steno-premium .steno-environment-grid > button.active {
+  border-color: transparent;
+}
+.steno-studio.steno-premium .steno-environment-selection { inset: -1px; border: 1px solid var(--border-strong); background: var(--primary-soft); box-shadow: inset 2px 0 var(--primary); }
+.steno-studio.steno-premium .steno-environment-grid > button.active > svg { color: var(--primary); background: transparent; }
+.steno-studio.steno-premium .steno-selection-dot { align-items: center; justify-content: center; color: var(--primary); }
+
+.steno-studio.steno-premium .steno-session-mode {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 0;
+  background: var(--surface-muted);
+  box-shadow: none;
+}
+.steno-studio.steno-premium .steno-session-mode > button {
+  position: relative;
+  isolation: isolate;
+  min-height: 64px;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  transition: background 170ms var(--steno-ease), border-color 170ms var(--steno-ease);
+}
+.steno-studio.steno-premium .steno-session-mode > button.active { border-color: transparent; background: transparent; box-shadow: none; }
+.steno-studio.steno-premium .steno-mode-selection { inset: -1px; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: inset 0 -2px var(--primary); }
+.steno-studio.steno-premium .steno-session-mode strong { font-size: 16px; font-weight: 600; }
+.steno-studio.steno-premium .steno-session-mode small { font-size: 14px; line-height: 1.45; }
+.steno-studio.steno-premium .steno-session-mode > button > svg { width: 18px; height: 18px; }
+
+.steno-studio.steno-premium .steno-profile-console {
+  grid-template-columns: minmax(140px, .45fr) minmax(250px, 1.65fr) minmax(130px, .45fr) minmax(150px, .45fr);
+  align-items: center;
+  gap: 18px;
+  padding: 6px 0 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.steno-studio.steno-premium .steno-profile-console > :is(label, div) { min-width: 0; min-height: auto; gap: 7px; }
+.steno-studio.steno-premium .steno-profile-console > label { grid-column: auto; }
+.steno-studio.steno-premium .steno-profile-console label > span { color: var(--muted-foreground); font-size: 14px; line-height: 1.4; font-weight: 600; }
+.steno-studio.steno-premium .steno-profile-console select {
+  border: 1px solid var(--control-border);
+  min-height: 44px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  color: var(--foreground);
+  background: var(--surface-raised);
+  font-size: 16px;
+  line-height: 1.4;
+}
+.steno-studio.steno-premium .steno-profile-console option { color: var(--foreground); background: var(--surface); }
+.steno-studio.steno-premium .steno-timing-metric { padding-left: 20px; border-left: 1px solid var(--border); gap: 0; }
+.steno-studio.steno-premium .steno-timing-metric > span { font-size: 13px; color: var(--muted-foreground); }
+.steno-studio.steno-premium .steno-timing-metric strong { font-size: 26px; line-height: 1.35; font-weight: 600; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+.steno-studio.steno-premium .steno-timing-metric strong small { color: var(--muted-foreground); font-size: 14px; letter-spacing: 0; font-weight: 400; }
+.steno-studio.steno-premium .steno-timing-metric em { color: var(--muted-foreground); font-size: 13px; font-style: normal; }
+.steno-studio.steno-premium .steno-rule-strip {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.steno-studio.steno-premium .steno-verification { display: inline-flex; flex-direction: row; align-items: center; gap: 7px; min-height: 36px; padding: 0; border: 0; border-radius: 0; background: none; }
+.steno-studio.steno-premium .steno-verification > span { font-size: 14px; color: var(--muted-foreground); }
+.steno-studio.steno-premium .steno-verification svg { width: 18px; height: 18px; }
+.steno-studio.steno-premium .steno-rule-strip details { min-width: 0; max-width: 720px; flex: 1 1 260px; }
+.steno-studio.steno-premium summary { min-height: 36px; padding: 7px 0; color: var(--foreground); cursor: pointer; font-size: 14px; line-height: 1.55; font-weight: 600; }
+.steno-studio.steno-premium .steno-rules-content { margin-top: 8px; padding: 16px 18px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.steno-studio.steno-premium .steno-rules-content b { font-size: 15px; }
+.steno-studio.steno-premium .steno-rules-content p { margin: 4px 0 12px; color: var(--muted-foreground); font-size: 14px; }
+.steno-studio.steno-premium .steno-rules-content ul { display: block; padding-left: 20px; margin: 8px 0 14px; }
+.steno-studio.steno-premium .steno-rules-content li { margin: 5px 0; color: var(--muted-foreground); font-size: 14px; line-height: 1.55; }
+.steno-studio.steno-premium :is(.steno-rules-content a, .original-script-label) { gap: 7px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.steno-studio.steno-premium .steno-rules-content a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.steno-studio.steno-premium .steno-audio-library {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px 24px;
+  padding: 24px;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: none;
+}
+.steno-studio.steno-premium .steno-audio-choice { min-width: 0; gap: 6px; }
+.steno-studio.steno-premium .steno-audio-choice > strong { font-size: 18px; font-weight: 600; letter-spacing: -.02em; }
+.steno-studio.steno-premium .steno-audio-choice > small { max-width: 72ch; color: var(--muted-foreground); font-size: 14px; line-height: 1.55; }
+.steno-studio.steno-premium .steno-audio-library-actions { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 10px; }
+.steno-studio.steno-premium .steno-source-feedback { grid-column: 1 / -1; margin: 0; color: var(--muted-foreground); font: 400 14px/1.5 var(--font-ui); }
+.steno-studio.steno-premium .steno-audio-evidence { grid-column: 1 / -1; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px 32px; padding-top: 14px; border-top: 1px solid var(--border); }
+.steno-studio.steno-premium .steno-audio-truth { flex: 1; gap: 3px; padding: 0; border: 0; background: none; }
+.steno-studio.steno-premium .steno-audio-truth > span { color: var(--muted-foreground); font-size: 14px; line-height: 1.4; letter-spacing: 0; }
+.steno-studio.steno-premium .steno-audio-truth strong { margin-right: 3px; color: var(--foreground); font-size: 16px; font-weight: 600; }
+.steno-studio.steno-premium .steno-audio-truth small { max-width: 80ch; font-size: 13px; line-height: 1.5; }
+.steno-studio.steno-premium .steno-audio-evidence > details { flex: 1; max-width: 580px; }
+.steno-studio.steno-premium .steno-audio-evidence > details > p {
+  max-height: 260px;
+  margin: 10px 0;
+  padding: 16px;
+  font-size: 17px;
+  line-height: 1.8;
+  border-radius: 8px;
+  background: var(--surface-raised);
+  overflow-wrap: anywhere;
+}
+.steno-studio.steno-premium .steno-audio-evidence > details > p:lang(hi) { font-family: var(--font-body-hi); font-size: 20px; }
+.steno-studio.steno-premium .steno-audio-evidence > details > small { font-size: 13px; line-height: 1.5; }
+
+.steno-studio.steno-premium .steno-phase-rail {
+  gap: 4px;
+  margin: 0;
+  padding: 4px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--surface);
+  list-style: none;
+}
+.steno-studio.steno-premium .steno-phase-rail > li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 8px 16px;
+  border-radius: 7px;
+  color: var(--muted-foreground);
+  transition: color 240ms var(--steno-ease), background 240ms var(--steno-ease), box-shadow 240ms var(--steno-ease);
+}
+.steno-studio.steno-premium .steno-phase-rail > li > span { width: 25px; height: 25px; flex: 0 0 auto; font-size: 13px; font-weight: 600; }
+.steno-studio.steno-premium .steno-phase-rail b { font-size: 15px; line-height: 1.4; font-weight: 600; }
+.steno-studio.steno-premium .steno-phase-rail > li.active { color: var(--foreground); background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--border), 0 1px 3px rgb(0 0 0 / 10%); }
+.steno-studio.steno-premium .steno-phase-rail > li.active > span { color: var(--primary-foreground); border-color: var(--primary); background: var(--primary); transform: scale(1.06); }
+.steno-studio.steno-premium .steno-phase-rail > li > span { transition: transform 240ms var(--steno-ease), background-color 240ms var(--steno-ease), color 240ms var(--steno-ease); }
+
+.steno-studio.steno-premium .steno-workbench {
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  gap: 20px;
+}
+.steno-studio.steno-premium :is(.dictation-console, .transcript-console, .steno-score-card, .steno-history-card) { min-width: 0; border-radius: 15px; background: var(--surface); }
+.steno-studio.steno-premium :is(.dictation-console, .transcript-console) { min-height: 490px; }
+.steno-studio.steno-premium .dictation-console { border-color: var(--border); box-shadow: 0 2px 3px rgb(0 0 0 / 3%); }
+.steno-studio.steno-premium .transcript-console { box-shadow: inset 0 1px 0 var(--workspace-sheen); }
+.steno-studio.steno-premium .panel-kicker {
+  flex: 0 0 auto;
+  min-height: 62px;
+  padding: 12px 20px;
+  gap: 10px;
+  color: var(--foreground);
+  background: none;
+  letter-spacing: 0;
+}
+.steno-studio.steno-premium .panel-kicker h2 { min-width: 0; margin: 0; font-size: 16px; line-height: 1.4; font-weight: 600; letter-spacing: -.01em; }
+.steno-studio.steno-premium .panel-kicker > strong { font-size: 19px; line-height: 1.4; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.steno-studio.steno-premium .panel-kicker svg { width: 18px; height: 18px; }
+.steno-studio.steno-premium .dictation-stage { min-height: 220px; padding: 24px; background: var(--editor-background); }
+.steno-studio.steno-premium .dictation-stage > strong { margin-top: 7px; font-family: var(--font-ui); font-size: 30px; font-weight: 600; letter-spacing: -.035em; line-height: 1.2; }
+.steno-studio.steno-premium .dictation-stage p { max-width: 52ch; margin-top: 10px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.steno-studio.steno-premium .dictation-label { font-size: 13px; font-weight: 600; letter-spacing: .025em; text-transform: none; }
+.steno-studio.steno-premium .dictation-stage > .countdown-number { font-size: 54px; font-variant-numeric: tabular-nums; }
+.steno-studio.steno-premium .waveform { height: 44px; gap: 4px; margin-bottom: 20px; }
+.steno-studio.steno-premium .waveform i { width: 3px; background: var(--primary); opacity: .65; animation: none; }
+.steno-studio.steno-premium[data-phase="dictation"] .waveform i { animation: steno-wave 780ms ease-in-out infinite alternate; }
+.steno-studio.steno-premium .steno-audio-status {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+  min-height: 0;
+  margin: 16px 20px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--primary) 5%, var(--surface));
+}
+.steno-studio.steno-premium .steno-audio-status.unavailable { border-color: color-mix(in srgb, var(--danger) 28%, var(--border)); background: color-mix(in srgb, var(--danger) 3%, var(--surface)); }
+.steno-studio.steno-premium .steno-audio-status-message { display: flex; align-items: flex-start; gap: 10px; }
+.steno-studio.steno-premium .steno-audio-status-message > svg { margin-top: 2px; color: var(--primary); width: 18px; height: 18px; }
+.steno-studio.steno-premium .steno-audio-status-message > span { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.steno-studio.steno-premium .steno-audio-status strong { font-size: 14px; line-height: 1.5; font-weight: 600; overflow-wrap: anywhere; }
+.steno-studio.steno-premium .steno-audio-status small { font-size: 13px; line-height: 1.5; }
+.steno-studio.steno-premium .steno-voice-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-left: 28px; }
+.steno-studio.steno-premium .dictation-progress { height: 3px; margin-top: auto; }
+.steno-studio.steno-premium .steno-audio { width: calc(100% - 40px); min-height: 44px; margin: 14px 20px; }
+.steno-studio.steno-premium .dictation-actions { gap: 8px; padding: 16px 20px; }
+.steno-studio.steno-premium .dictation-actions > button { min-width: 0; flex: 0 1 auto; }
+.steno-studio.steno-premium .steno-inline-voice { min-height: 44px; padding: 10px 14px; border-radius: 9px; font-size: 15px; font-weight: 600; gap: 8px; }
+.steno-studio.steno-premium .steno-inline-voice svg { width: 18px; height: 18px; }
+.steno-studio.steno-premium .steno-transcript-area { position: relative; display: flex; flex: 1; min-height: 330px; margin: 20px; }
+.steno-studio.steno-premium .transcript-console textarea {
+  border-color: var(--control-border);
+  width: 100%;
+  min-height: 330px;
+  margin: 0;
+  padding: 20px;
+  border-radius: 10px;
+  background: var(--surface-raised);
+  font-family: var(--font-ui);
+  font-size: 20px;
+  line-height: 1.7;
+  resize: vertical;
+  transition: border-color 160ms var(--steno-ease), box-shadow 160ms var(--steno-ease);
+}
+.steno-studio.steno-premium .transcript-console textarea:lang(hi) { font-family: var(--font-body-hi); font-size: 22px; line-height: 1.85; }
+.steno-studio.steno-premium .transcript-console textarea::placeholder { color: var(--muted-foreground); opacity: 1; }
+.steno-studio.steno-premium .transcript-console.locked textarea { background: var(--surface); }
+.steno-studio.steno-premium .transcript-lock {
+  inset: 0;
+  gap: 12px;
+  padding: 30px;
+  border-style: solid;
+  border-color: var(--border);
+  background: var(--surface-raised);
+  animation: steno-enter 240ms var(--steno-ease) both;
+}
+.steno-studio.steno-premium .steno-lock-icon { display: grid; place-items: center; width: 50px; height: 50px; border: 1px solid var(--border); border-radius: 13px; background: var(--surface); }
+.steno-studio.steno-premium .steno-lock-icon svg { color: var(--primary); width: 20px; height: 20px; }
+.steno-studio.steno-premium .transcript-lock strong { font-size: 18px; line-height: 1.4; font-weight: 600; }
+.steno-studio.steno-premium .transcript-lock > span:not(.steno-lock-icon) { max-width: 45ch; font-size: 15px; line-height: 1.6; }
+.steno-studio.steno-premium .transcript-footer { align-items: center; flex-direction: row; flex-wrap: wrap; padding: 0 20px 20px; gap: 12px; }
+.steno-studio.steno-premium .transcript-footer > span { flex: 1 1 180px; font-size: 13px; line-height: 1.5; }
+.steno-studio.steno-premium .transcript-footer .app-button { flex: 0 1 auto; }
+
+.steno-studio.steno-premium .steno-insights { grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 20px; }
+.steno-studio.steno-premium .steno-result-local { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--muted-foreground); }
+.steno-studio.steno-premium .score-summary { grid-template-columns: 120px minmax(0, 1fr); padding: 24px; gap: 24px; }
+.steno-studio.steno-premium .score-ring { width: 120px; height: 120px; }
+.steno-studio.steno-premium .score-ring strong { font-size: 26px; line-height: 1.3; font-weight: 600; font-variant-numeric: tabular-nums; }
+.steno-studio.steno-premium .score-ring span { font-size: 13px; }
+.steno-studio.steno-premium .score-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 18px; }
+.steno-studio.steno-premium .score-metrics > span { padding: 0; border: 0; background: none; }
+.steno-studio.steno-premium .score-metrics small { font-size: 13px; line-height: 1.4; }
+.steno-studio.steno-premium .score-metrics strong { margin-top: 5px; font-size: 20px; line-height: 1.4; font-weight: 600; }
+.steno-studio.steno-premium .empty-score { gap: 8px; min-height: 195px; padding: 28px; }
+.steno-studio.steno-premium .empty-score svg { width: 26px; height: 26px; margin-bottom: 3px; color: var(--muted-foreground); }
+.steno-studio.steno-premium .empty-score strong { font-size: 17px; font-weight: 600; line-height: 1.4; }
+.steno-studio.steno-premium .empty-score span { max-width: 45ch; font-size: 14px; line-height: 1.6; }
+.steno-studio.steno-premium .panel-kicker > button { min-width: 44px; min-height: 44px; font-size: 14px; border-radius: 6px; }
+.steno-studio.steno-premium .steno-attempt-list { padding: 8px 20px 16px; }
+.steno-studio.steno-premium .steno-attempt-list > div { grid-template-columns: minmax(0, 1fr) 64px 84px; gap: 12px; min-height: 66px; padding: 12px 0; }
+.steno-studio.steno-premium .steno-attempt-list strong { font-size: 15px; font-weight: 600; }
+.steno-studio.steno-premium .steno-attempt-list small { font-size: 13px; margin-top: 3px; }
+.steno-studio.steno-premium .steno-attempt-list b { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.steno-studio.steno-premium .steno-attempt-list em { font-size: 14px; font-variant-numeric: tabular-nums; }
+
+@media (hover: hover) {
+  .steno-studio.steno-premium .steno-environment-grid > button:enabled:hover { border-color: color-mix(in srgb, var(--primary) 40%, var(--border)); box-shadow: inset 0 1px 0 var(--workspace-sheen), 0 12px 28px color-mix(in srgb, var(--foreground) 6%, transparent); }
+  .steno-studio.steno-premium .steno-environment-grid > button:enabled:hover > svg { color: var(--primary); }
+  .steno-studio.steno-premium .steno-session-mode > button:enabled:not(.active):hover { background: color-mix(in srgb, var(--surface-raised) 75%, transparent); }
+  .steno-studio.steno-premium .panel-kicker > button:enabled:hover { background: var(--primary-soft); }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .steno-studio.steno-premium .steno-environment-grid > button:enabled:hover { transform: translateY(-1px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .steno-studio.steno-premium .steno-hero .page-eyebrow { animation: steno-enter 280ms var(--steno-ease) both; }
+  .steno-studio.steno-premium .steno-title-mask > span { animation: steno-title-in 380ms var(--steno-ease) both; }
+  .steno-studio.steno-premium .steno-hero p { animation: steno-enter 320ms 30ms var(--steno-ease) both; }
+  .steno-studio.steno-premium .steno-hero-meta { animation: steno-enter 320ms 40ms var(--steno-ease) both; }
+  .steno-studio.steno-premium .steno-briefing,
+  .steno-studio.steno-premium .steno-audio-library,
+  .steno-studio.steno-premium .steno-phase-rail,
+  .steno-studio.steno-premium .steno-workbench { animation: steno-enter 340ms var(--steno-ease) both; }
+  .steno-studio.steno-premium .steno-briefing { animation-delay: 30ms; }
+  .steno-studio.steno-premium .steno-audio-library { animation-delay: 50ms; }
+  .steno-studio.steno-premium .steno-phase-rail { animation-delay: 65ms; }
+  .steno-studio.steno-premium .steno-workbench { animation-delay: 80ms; }
+  .steno-studio.steno-premium .steno-selection-dot > svg { animation: steno-check-in 320ms var(--steno-ease) both; }
+  .steno-studio.steno-premium .steno-environment-grid > button:enabled:active { transform: scale(.995); }
+}
+
+@container steno (max-width: 1180px) {
+  .steno-studio.steno-premium .steno-profile-console { grid-template-columns: 160px minmax(0, 1fr) 135px 150px; gap: 14px; }
+  .steno-studio.steno-premium .steno-timing-metric { padding-left: 14px; }
+  .steno-studio.steno-premium .steno-audio-library { gap: 16px; }
+  .steno-studio.steno-premium .steno-audio-library { grid-template-columns: 1fr; }
+  .steno-studio.steno-premium .steno-audio-library-actions { max-width: none; }
+  .steno-studio.steno-premium .steno-audio-library-actions > button { width: auto; }
+  .steno-studio.steno-premium .score-summary { grid-template-columns: 1fr; justify-items: center; }
+  .steno-studio.steno-premium .score-metrics { width: 100%; }
+}
+
+@container steno (max-width: 940px) {
+  .steno-studio.steno-premium .steno-hero { align-items: flex-start; }
+  .steno-studio.steno-premium .steno-local-note { display: none; }
+  .steno-studio.steno-premium .steno-section-heading > span { display: none; }
+  .steno-studio.steno-premium .steno-profile-console { grid-template-columns: 150px minmax(0, 1fr); }
+  .steno-studio.steno-premium .steno-timing-metric { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; gap: 2px 14px; padding: 12px 0 0; border-left: 0; border-top: 1px solid var(--border); }
+  .steno-studio.steno-premium .steno-timing-metric strong { grid-column: 2; grid-row: 1 / 3; }
+  .steno-studio.steno-premium .steno-timing-metric em { grid-column: 1; grid-row: 2; }
+  .steno-studio.steno-premium .steno-workbench { grid-template-columns: 1fr; }
+  .steno-studio.steno-premium .dictation-console { min-height: 0; }
+  .steno-studio.steno-premium .dictation-stage { flex: none; min-height: 210px; }
+  .steno-studio.steno-premium .steno-audio-status { flex-direction: row; align-items: center; }
+  .steno-studio.steno-premium .steno-audio-status-message { flex: 1; }
+  .steno-studio.steno-premium .steno-voice-actions { flex: 0 1 auto; padding-left: 0; }
+  .steno-studio.steno-premium .steno-insights { grid-template-columns: 1fr; }
+  .steno-studio.steno-premium .score-summary { grid-template-columns: 120px minmax(0, 1fr); }
+}
+
+@container steno (max-width: 650px) {
+  .steno-studio.steno-premium .steno-hero { flex-direction: column; gap: 14px; padding-top: 0; }
+  .steno-studio.steno-premium .steno-hero-meta { display: flex; flex-direction: row; align-items: center; }
+  .steno-studio.steno-premium .steno-hero-meta { flex-wrap: wrap; }
+  .steno-studio.steno-premium .steno-local-note { display: none; }
+  .steno-studio.steno-premium .steno-hero h1 { font-size: 30px; }
+  .steno-studio.steno-premium .steno-hero p { font-size: 15px; }
+  .steno-studio.steno-premium .steno-environment-grid { grid-template-columns: 1fr; gap: 10px; }
+  .steno-studio.steno-premium .steno-briefing { padding: 18px; border-radius: 16px; }
+  .steno-studio.steno-premium .steno-environment-grid > button { min-height: 82px; padding: 14px; }
+  .steno-studio.steno-premium .steno-session-mode { grid-template-columns: 1fr; gap: 4px; }
+  .steno-studio.steno-premium .steno-profile-console { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 4px 0 0; }
+  .steno-studio.steno-premium .steno-profile-console > label { grid-column: 1 / -1; }
+  .steno-studio.steno-premium .steno-timing-metric { display: flex; gap: 2px; }
+  .steno-studio.steno-premium .steno-timing-metric strong { font-size: 22px; }
+  .steno-studio.steno-premium .steno-rule-strip { gap: 6px; }
+  .steno-studio.steno-premium .steno-rule-strip details { flex-basis: 100%; }
+  .steno-studio.steno-premium .steno-audio-library { grid-template-columns: 1fr; padding: 18px; }
+  .steno-studio.steno-premium .steno-audio-library-actions { max-width: none; display: grid; grid-template-columns: 1fr 1fr; }
+  .steno-studio.steno-premium .steno-audio-library-actions > button { height: 100%; }
+  .steno-studio.steno-premium .steno-audio-evidence { flex-direction: column; gap: 8px; }
+  .steno-studio.steno-premium .steno-audio-evidence > details { width: 100%; }
+  .steno-studio.steno-premium .steno-phase-rail { gap: 2px; padding: 4px; }
+  .steno-studio.steno-premium .steno-phase-rail > li { flex-direction: column; justify-content: center; gap: 6px; min-height: 75px; padding: 8px 2px; }
+  .steno-studio.steno-premium .steno-phase-rail b { font-size: 13px; }
+  .steno-studio.steno-premium .panel-kicker { min-height: 62px; padding: 12px 16px; gap: 8px; }
+  .steno-studio.steno-premium .panel-kicker h2 { font-size: 15px; }
+  .steno-studio.steno-premium .panel-kicker > strong { font-size: 17px; }
+  .steno-studio.steno-premium .steno-audio-status { flex-direction: column; align-items: stretch; margin: 14px 16px; }
+  .steno-studio.steno-premium .steno-voice-actions > button { flex: 1; }
+  .steno-studio.steno-premium .dictation-actions { padding: 14px 16px; }
+  .steno-studio.steno-premium .dictation-actions > button { flex: 1 1 120px; }
+  .steno-studio.steno-premium .steno-transcript-area { margin: 16px; }
+  .steno-studio.steno-premium .transcript-lock { padding: 22px; }
+  .steno-studio.steno-premium .transcript-lock strong { font-size: 17px; }
+  .steno-studio.steno-premium .transcript-footer { padding: 0 16px 16px; }
+  .steno-studio.steno-premium .transcript-footer .app-button { width: 100%; flex: 1 1 100%; }
+  .steno-studio.steno-premium .steno-result-local { display: none; }
+  .steno-studio.steno-premium .score-summary { grid-template-columns: 1fr; padding: 22px; }
+  .steno-studio.steno-premium .score-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .steno-studio.steno-premium .steno-attempt-list { padding: 8px 16px 16px; }
+  .steno-studio.steno-premium .steno-attempt-list > div { grid-template-columns: minmax(0, 1fr) 48px 68px; gap: 8px; }
+}
+
+@keyframes steno-title-in { from { transform: translateY(110%); } to { transform: none; } }
+@keyframes steno-check-in { from { opacity: 0; transform: scale(.7) rotate(-12deg); } to { opacity: 1; transform: none; } }
+@keyframes steno-enter { from { opacity: .2; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes steno-wave { to { transform: scaleY(.36); opacity: .4; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .steno-studio.steno-premium,
+  .steno-studio.steno-premium *,
+  .steno-studio.steno-premium *::before,
+  .steno-studio.steno-premium *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .steno-studio.steno-premium .steno-session-mode { background: var(--surface); backdrop-filter: none; }
+}

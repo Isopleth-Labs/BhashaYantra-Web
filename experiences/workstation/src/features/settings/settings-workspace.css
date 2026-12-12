@@ -1,0 +1,203 @@
+/* Settings is a reading/form surface. Use the shared warm brand roles and keep
+   the dense legacy desktop declarations out of this page's type hierarchy. */
+.settings-page.settings-refined {
+  width: min(1200px, 100%);
+  min-width: 0;
+  margin-inline: auto;
+  padding: 12px 0 36px;
+  gap: 24px;
+  color: var(--foreground);
+  font: 400 16px/1.55 var(--font-ui);
+  container: settings / inline-size;
+}
+.settings-refined :is(h1, h2, h3, button, input, select, summary) { font-family: var(--font-ui); }
+.settings-refined :is(button, input, select, summary, a):focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.settings-refined svg { width: 18px; height: 18px; flex-shrink: 0; stroke-width: 1.5; }
+.settings-refined .settings-compact-header { align-items: flex-end; padding: 0 0 24px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; gap: 24px; }
+.settings-refined .settings-eyebrow { color: var(--primary); font-size: 13px; font-weight: 600; }
+.settings-refined .settings-compact-header h1 { margin: 5px 0 8px; font-size: clamp(28px, 2.2vw, 32px); line-height: 1.2; letter-spacing: -.025em; font-weight: 600; }
+.settings-refined .settings-compact-header p { margin: 0; color: var(--muted-foreground); font-size: 16px; line-height: 1.6; }
+.settings-refined .settings-saved { max-width: 34ch; align-items: flex-start; padding-bottom: 3px; color: var(--muted-foreground); font-size: 13px; line-height: 1.55; font-weight: 400; }
+.settings-refined .settings-saved > svg { margin-top: 2px; color: var(--success); }
+.settings-refined .settings-layout { grid-template-columns: 232px minmax(0, 1fr); gap: 28px; }
+.settings-refined .settings-index { position: sticky; top: calc(var(--app-topbar-height) + 24px); display: flex; flex-direction: column; overflow: visible; gap: 16px; padding: 0; border: 0; border-radius: 0; background: none; }
+.settings-refined .settings-index-group { display: grid; gap: 3px; min-width: 0; }
+.settings-refined .settings-index-group > h2 { margin: 0 0 5px; padding-inline: 12px; color: var(--muted-foreground); font-size: 12px; font-weight: 600; line-height: 1.5; letter-spacing: .015em; }
+.settings-refined .settings-index button { width: 100%; min-width: 0; min-height: 44px; height: auto; grid-template-columns: 18px minmax(0, 1fr) 12px; gap: 9px; padding: 10px 12px; font-size: 14px; line-height: 1.45; font-weight: 500; border-radius: 8px; color: var(--muted-foreground); transition: color 150ms ease, background-color 150ms ease; cursor: pointer; }
+.settings-refined .settings-index button > span { min-width: 0; }
+.settings-refined .settings-index button.active { color: var(--foreground); background: var(--primary-soft); font-weight: 600; box-shadow: inset 2px 0 var(--primary); }
+.settings-refined .settings-index button.active > svg:first-child { color: var(--primary); }
+.settings-refined .settings-index button > svg:last-child { width: 12px; height: 12px; opacity: .7; }
+.settings-refined .settings-index .settings-pro-link { padding-top: 16px; border-top: 1px solid var(--border); border-radius: 0; color: var(--primary); }
+.settings-refined .settings-sections { gap: 20px; }
+.settings-refined .settings-section-intro { padding: 0 0 2px; }
+.settings-refined .settings-section-intro h2 { margin: 0 0 6px; font-size: 22px; line-height: 1.3; letter-spacing: -.02em; font-weight: 600; }
+.settings-refined .settings-section-intro p { margin: 0; color: var(--muted-foreground); font-size: 15px; }
+.settings-refined .settings-card { min-width: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: none; }
+.settings-refined .settings-card-title { min-height: 0; flex-direction: row; justify-content: flex-start; align-items: flex-start; gap: 12px; padding: 22px 24px 20px; }
+.settings-refined .settings-card-title .settings-card-icon { display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0; color: var(--muted-foreground); background: none; }
+.settings-refined .settings-card-title .settings-card-icon svg { width: 18px; height: 18px; color: inherit; }
+.settings-refined .settings-card-title h2 { margin: 0; font-size: 18px; line-height: 1.4; letter-spacing: -.015em; font-weight: 600; }
+.settings-refined .settings-card-title p { margin: 5px 0 0; color: var(--muted-foreground); font-size: 14px; line-height: 1.6; }
+.settings-refined .settings-card-title > span:not(.settings-card-icon) { min-width: 0; }
+.settings-refined .settings-card-title b { font-size: 18px; font-weight: 600; }
+.settings-refined .settings-card-title > small { font-size: 13px; line-height: 1.5; }
+.settings-refined .settings-control-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 20px; padding: 24px; }
+.settings-refined :is(.settings-control-grid label, .settings-field, .workspace-auth-form label) { min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+.settings-refined :is(.settings-control-grid label > span, .settings-field > span, .workspace-auth-form label > span) { color: var(--foreground); font-size: 14px; font-weight: 600; line-height: 1.5; text-transform: none; letter-spacing: normal; }
+.settings-refined :is(.settings-control-grid label > small, .settings-field > small) { min-height: 0; margin-bottom: 4px; color: var(--muted-foreground); font-size: 13px; line-height: 1.55; }
+.settings-refined.settings-refined :is(input:not([type=checkbox]):not([type=file]), select) { width: 100%; min-width: 0; min-height: 44px; height: 44px; padding: 9px 12px; border: 1px solid var(--control-border, var(--border-strong)); border-radius: 8px; background: var(--editor-background); color: var(--foreground); font: 400 16px/1.45 var(--font-ui); box-shadow: none; }
+.settings-refined input::placeholder { color: var(--muted-foreground); opacity: .85; }
+.settings-refined .app-button { min-height: 44px; height: auto; padding: 10px 15px; font-size: 14px; line-height: 1.4; }
+.settings-refined .theme-choice { gap: 10px; }
+.settings-refined .theme-choice button { min-height: 44px; font-size: 15px; font-weight: 600; border-color: var(--control-border, var(--border-strong)); color: var(--muted-foreground); background: var(--surface-raised); }
+.settings-refined .theme-choice button.active { color: var(--primary); border-color: var(--primary); background: var(--primary-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 14%, transparent); }
+.settings-refined .settings-toggle-list { padding: 0 24px; }
+.settings-refined .settings-toggle-row { min-height: 90px; padding: 20px 0; gap: 22px; }
+.settings-refined .settings-toggle-row > span { gap: 5px; }
+.settings-refined .settings-toggle-row strong { font-size: 15px; line-height: 1.5; font-weight: 600; }
+.settings-refined .settings-toggle-row small { max-width: 66ch; color: var(--muted-foreground); font-size: 14px; line-height: 1.6; }
+.settings-refined .settings-switch { width: 42px; height: 24px; padding: 3px; background: var(--border-strong); border: 1px solid var(--control-border, var(--border-strong)); }
+.settings-refined .settings-switch > b { width: 16px; height: 16px; flex-shrink: 0; background: var(--surface-raised); box-shadow: 0 1px 3px color-mix(in srgb, var(--foreground) 25%, transparent); }
+.settings-refined .settings-switch.active { background: var(--primary); border-color: var(--primary); }
+.settings-refined .settings-switch.active > b { transform: translateX(18px); background: var(--primary-foreground); }
+.settings-refined :is(.settings-note, .settings-auth-warning, .workspace-auth-status) { padding: 16px; border-color: var(--border); background: var(--surface-raised); border-radius: 10px; gap: 10px; }
+.settings-refined .settings-note { margin: 16px 24px 24px; padding: 16px 0 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: none; flex-wrap: wrap; }
+.settings-refined .settings-note > span { flex: 1 1 220px; }
+.settings-refined :is(.settings-note, .settings-auth-warning, .workspace-auth-status) strong { font-size: 14px; line-height: 1.5; font-weight: 600; }
+.settings-refined :is(.settings-note, .settings-auth-warning, .workspace-auth-status) small { color: var(--muted-foreground); font-size: 13px; line-height: 1.6; }
+.settings-refined :is(.settings-note, .settings-auth-warning, .workspace-auth-status) > svg { color: var(--primary); width: 18px; height: 18px; }
+.settings-refined .settings-note > svg { color: var(--muted-foreground); }
+.settings-refined .settings-backup-row, .settings-refined .settings-danger-row { padding: 24px; gap: 20px; flex-direction: row; flex-wrap: wrap; background: transparent; }
+.settings-refined :is(.settings-backup-row, .settings-danger-row) > span { flex: 1 1 300px; gap: 6px; }
+.settings-refined :is(.settings-backup-row, .settings-danger-row) strong { font-size: 15px; font-weight: 600; line-height: 1.5; }
+.settings-refined :is(.settings-backup-row, .settings-danger-row) small { font-size: 14px; line-height: 1.6; }
+.settings-refined .settings-backup-row > div { flex-wrap: wrap; }
+.settings-refined .settings-danger-row .app-button { color: var(--danger); }
+.settings-refined .privacy-status-grid { grid-template-columns: 1fr; gap: 0; padding: 4px 24px; }
+.settings-refined .privacy-status-grid > span { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 3px 12px; min-height: 0; padding: 18px 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; }
+.settings-refined .privacy-status-grid > span:last-child { border-bottom: 0; }
+.settings-refined .privacy-status-grid svg { grid-row: 1 / 3; margin-top: 3px; color: var(--primary); }
+.settings-refined .privacy-status-grid b { font-size: 15px; font-weight: 600; }
+.settings-refined .privacy-status-grid small { font-size: 14px; line-height: 1.6; }
+.settings-refined .typing-verification-summary { gap: 16px; padding: 24px; }
+.settings-refined .verification-state { gap: 7px; padding: 18px; border-left-width: 2px; background: var(--surface-raised); }
+.settings-refined .verification-state.mapping-validation { border-left-color: var(--primary); }
+.settings-refined :is(.verification-state > span, .legacy-verification-list > span) { color: var(--muted-foreground); font-size: 12px; line-height: 1.5; font-weight: 600; letter-spacing: .015em; text-transform: none; }
+.settings-refined .verification-state > strong { font-size: 16px; line-height: 1.4; font-weight: 600; }
+.settings-refined .verification-state > b { color: var(--primary); font-size: 13px; line-height: 1.5; }
+.settings-refined .verification-state > small { font-size: 13px; line-height: 1.65; }
+.settings-refined .verification-state > a { width: auto; min-height: 32px; color: var(--primary); font-size: 13px; line-height: 1.5; font-weight: 600; overflow-wrap: anywhere; }
+.settings-refined .legacy-verification-list { gap: 9px; padding: 0 24px 24px; }
+.settings-refined .legacy-verification-list > div { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; padding: 12px 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
+.settings-refined .legacy-verification-list > div:last-child { border-bottom: 0; }
+.settings-refined .legacy-verification-list strong { font-size: 14px; }
+.settings-refined .legacy-verification-list b { font-size: 13px; line-height: 1.5; }
+.settings-refined .workspace-role-grid { padding: 24px; gap: 14px; }
+.settings-refined .workspace-role-grid > button { min-height: 96px; grid-template-columns: 32px minmax(0, 1fr); padding: 16px; border-color: var(--border-strong); background: var(--surface-raised); }
+.settings-refined .workspace-role-grid > button > svg:first-child { box-sizing: content-box; width: 20px; height: 20px; padding: 7px; color: var(--muted-foreground); background: none; }
+.settings-refined .workspace-role-grid > button.active { border-color: var(--primary); background: var(--primary-soft); box-shadow: none; }
+.settings-refined .workspace-role-grid > button.active > svg:first-child { color: var(--primary); }
+.settings-refined .workspace-role-grid strong { font-size: 15px; line-height: 1.4; font-weight: 600; }
+.settings-refined .workspace-role-grid small { font-size: 13px; line-height: 1.6; }
+.settings-refined :is(.workspace-auth-tabs, .workspace-signin-method) { margin-inline: 24px; padding: 4px; background: var(--surface-muted); border-color: var(--border); border-radius: 10px; }
+.settings-refined :is(.workspace-auth-tabs, .workspace-signin-method) button { min-height: 40px; padding: 8px 12px; font-size: 14px; line-height: 1.4; font-weight: 600; color: var(--muted-foreground); }
+.settings-refined :is(.workspace-auth-tabs, .workspace-signin-method) button.active { color: var(--foreground); background: var(--surface-raised); box-shadow: none; }
+.settings-refined .workspace-auth-form { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 24px; gap: 20px; }
+.settings-refined .workspace-auth-form > .app-button { grid-column: 1 / -1; justify-self: start; width: auto; margin-top: 4px; }
+.settings-refined .workspace-password-field { min-width: 0; }
+.settings-refined.settings-refined .workspace-password-field > input { padding-right: 48px; }
+.settings-refined .workspace-password-field > button { width: 44px; height: 44px; }
+.settings-refined .workspace-auth-status { margin: 0 24px 24px; }
+.settings-refined .workspace-auth-status.error { border-color: color-mix(in srgb, var(--danger) 50%, var(--border)); background: color-mix(in srgb, var(--danger) 6%, var(--surface)); }
+.settings-refined .workspace-auth-status.error > svg { color: var(--danger); }
+.settings-refined .workspace-auth-status.success { border-color: color-mix(in srgb, var(--success) 45%, var(--border)); background: color-mix(in srgb, var(--success) 6%, var(--surface)); }
+.settings-refined .workspace-auth-status.success > svg { color: var(--success); }
+.settings-refined .workspace-auth-status.warning { border-color: color-mix(in srgb, var(--primary) 45%, var(--border)); background: var(--primary-soft); }
+.settings-refined .workspace-auth-status.warning > svg { color: var(--primary); }
+.settings-refined.settings-refined .workspace-auth-form input[aria-invalid="true"] { border-color: var(--danger); }
+.settings-refined :is(.workspace-auth-verify-link, .workspace-auth-back) { min-height: 40px; font-size: 14px; line-height: 1.5; color: var(--primary); }
+.settings-refined .workspace-forgot-password { margin: -4px 24px 16px; }
+.settings-refined .workspace-auth-inline-error { grid-column: 1 / -1; font-size: 14px; line-height: 1.6; color: var(--danger); }
+.settings-refined .workspace-otp-intro { margin: 24px 24px 0; padding: 18px; }
+.settings-refined .workspace-otp-intro strong { font-size: 17px; }
+.settings-refined .workspace-otp-intro p { font-size: 14px; line-height: 1.7; }
+.settings-refined .workspace-otp-actions { margin: 0 24px 20px; align-items: flex-start; flex-wrap: wrap; }
+.settings-refined .workspace-otp-actions button { min-height: 44px; font-size: 14px; font-weight: 600; }
+.settings-refined .workspace-otp-actions small { font-size: 13px; line-height: 1.6; }
+.settings-refined .workspace-session-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; padding: 24px; }
+.settings-refined .workspace-session-summary > .app-button { grid-column: 1 / -1; justify-self: start; }
+.settings-refined .workspace-session-summary :is(small, em) { font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.settings-refined .workspace-session-summary small { text-transform: none; letter-spacing: normal; }
+.settings-refined .workspace-session-summary strong { font-size: 17px; line-height: 1.5; }
+.settings-refined .settings-context-panel { position: static; top: auto; grid-column: auto; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: start; gap: 8px 14px; padding: 22px 24px; border: 1px solid var(--border); border-radius: 12px; background: transparent; }
+.settings-refined .settings-context-icon { width: 40px; height: 40px; margin: 0; grid-row: 1 / 3; color: var(--muted-foreground); background: none; }
+.settings-refined .settings-context-panel > small { grid-column: 2; color: var(--muted-foreground); font-size: 12px; line-height: 1.4; font-weight: 600; letter-spacing: .025em; }
+.settings-refined .settings-context-panel > h2 { grid-column: 2; margin: 0; font-size: 20px; line-height: 1.3; font-weight: 600; }
+.settings-refined .settings-context-panel > ul { grid-column: 1 / -1; display: flex; flex-direction: row; flex-wrap: wrap; gap: 12px 20px; padding-top: 12px; margin: 0; }
+.settings-refined .settings-context-panel li { font-size: 13px; line-height: 1.6; gap: 7px; }
+.settings-refined .settings-context-panel li svg { width: 16px; height: 16px; margin-top: 2px; }
+.settings-refined .settings-context-panel .settings-auth-warning { grid-column: 1 / -1; margin: 10px 0 0; }
+.settings-refined .settings-context-panel .settings-auth-warning span { min-width: 0; overflow-wrap: anywhere; }
+.settings-refined .settings-context-panel > .app-button { grid-column: 3; grid-row: 1 / 3; }
+.settings-refined .institute-module-preview { grid-template-columns: 1fr; padding: 0 24px 24px; }
+.settings-refined .institute-module-preview > span { padding: 16px 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; }
+.settings-refined .institute-module-preview > span:last-child { border-bottom: 0; }
+.settings-refined .institute-module-preview b { font-size: 14px; }
+.settings-refined .institute-module-preview small { font-size: 13px; line-height: 1.6; }
+.settings-refined .legal-document-grid { gap: 12px; padding: 24px; }
+.settings-refined .legal-document { border-radius: 8px; background: transparent; }
+.settings-refined .legal-document summary { min-height: 70px; padding: 16px; }
+.settings-refined .legal-document summary b { font-size: 15px; font-weight: 600; }
+.settings-refined .legal-document summary small { font-size: 13px; white-space: normal; line-height: 1.55; }
+.settings-refined .legal-document-body { grid-template-columns: 1fr; }
+.settings-refined .legal-document-body section { padding: 18px; border-right: 0; }
+.settings-refined .legal-document-body h3 { margin-bottom: 8px; font-size: 15px; line-height: 1.5; font-weight: 600; }
+.settings-refined .legal-document-body p { font-size: 14px; line-height: 1.75; }
+.settings-refined .support-contact-card { margin: 0 24px 24px; padding: 20px 0 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; flex-wrap: wrap; background: none; }
+.settings-refined .support-contact-card strong { font-size: 15px; }
+.settings-refined .support-contact-card small { font-size: 13px; line-height: 1.65; }
+.settings-refined :is(.support-contact-actions, .about-links) { flex-wrap: wrap; gap: 8px; }
+.settings-refined :is(.support-contact-actions a, .about-links a, .about-links button) { min-height: 44px; padding: 10px 14px; color: var(--primary); font-size: 14px; line-height: 1.4; font-weight: 600; white-space: normal; text-align: center; }
+.settings-refined .legal-review-note { gap: 9px; padding: 16px 24px; color: var(--muted-foreground); background: var(--surface-raised); font-size: 13px; line-height: 1.6; }
+.settings-refined .legal-review-note svg { color: var(--primary); }
+.settings-refined .about-links { padding: 0 24px 24px; }
+.settings-refined .about-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; padding: 0 24px 24px; background: none; }
+.settings-refined .about-settings > span { min-width: 0; padding: 20px 0; border: 0; border-bottom: 1px solid var(--border); background: none; }
+.settings-refined .about-settings b { font-size: 14px; font-weight: 600; }
+.settings-refined .about-settings small { font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+@container settings (max-width: 850px) {
+  .settings-refined .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  .settings-refined .settings-index { position: static; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 18px 12px; }
+  .settings-refined .settings-index .settings-pro-link { grid-column: 1 / -1; width: auto; justify-self: start; padding-block: 10px; border-top: 0; }
+  .settings-refined .settings-index button { grid-template-columns: 18px minmax(0, 1fr); }
+  .settings-refined .settings-index button > svg:last-child { display: none; }
+}
+@container settings (max-width: 580px) {
+  .settings-refined .settings-compact-header { align-items: flex-start; flex-direction: column; gap: 14px; }
+  .settings-refined .settings-saved { max-width: none; }
+  .settings-refined .settings-index { display: flex; flex-direction: row; overflow-x: auto; padding-bottom: 10px; gap: 8px; scrollbar-width: thin; }
+  .settings-refined .settings-index-group { display: contents; }
+  .settings-refined .settings-index-group > h2 { display: none; }
+  .settings-refined .settings-index button { display: flex; flex: 0 0 auto; width: auto; white-space: nowrap; }
+  .settings-refined .settings-index .settings-pro-link { flex: 0 0 auto; align-self: center; }
+  .settings-refined :is(.settings-control-grid, .typing-verification-summary, .workspace-role-grid, .workspace-auth-form, .workspace-session-summary) { grid-template-columns: minmax(0, 1fr); }
+  .settings-refined :is(.settings-card-title, .settings-control-grid, .typing-verification-summary, .workspace-role-grid, .workspace-auth-form, .settings-backup-row, .settings-danger-row, .legal-document-grid, .settings-context-panel, .workspace-session-summary) { padding: 20px; }
+  .settings-refined :is(.workspace-auth-tabs, .workspace-signin-method) { margin-inline: 20px; }
+  .settings-refined .settings-toggle-list, .settings-refined .privacy-status-grid { padding-inline: 20px; }
+  .settings-refined .settings-note, .settings-refined .workspace-auth-status, .settings-refined .support-contact-card { margin-inline: 20px; }
+  .settings-refined :is(.workspace-otp-intro, .workspace-otp-actions) { margin-inline: 20px; }
+  .settings-refined .legacy-verification-list { padding-inline: 20px; }
+  .settings-refined .legacy-verification-list > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .settings-refined .settings-context-panel { grid-template-columns: 40px minmax(0, 1fr); }
+  .settings-refined .settings-context-panel > .app-button { grid-column: 1 / -1; grid-row: auto; justify-self: start; margin-top: 8px; }
+  .settings-refined .settings-backup-row > div { flex-direction: column; width: 100%; }
+  .settings-refined .settings-backup-row .app-button { justify-content: center; }
+  .settings-refined .support-contact-card > span { flex: 1 1 200px; }
+  .settings-refined .support-contact-actions { justify-content: flex-start; }
+  .settings-refined .legal-document summary { gap: 8px; }
+  .settings-refined .about-settings { grid-template-columns: minmax(0, 1fr); padding-inline: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-refined *, .settings-refined *::before, .settings-refined *::after { animation: none !important; transition: none !important; }
+}

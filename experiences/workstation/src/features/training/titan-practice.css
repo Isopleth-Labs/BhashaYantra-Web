@@ -1,0 +1,82 @@
+.titan-workspace { min-height: 0; min-width: 0; overflow: auto; color: var(--foreground); background: var(--background); font: 400 16px/1.5 var(--font-ui); }
+.titan-content { display: grid; align-content: start; gap: 16px; width: min(100%, 74rem); margin-inline: auto; padding: clamp(16px, 3vw, 36px); min-width: 0; }
+.titan-heading { margin-bottom: 4px; }
+.titan-heading h1 { margin: 0; font-size: clamp(1.8rem, 3.6vw, 2.65rem); line-height: 1.15; }
+.titan-workspace h2, .titan-workspace h3 { margin: 0; color: var(--foreground); }
+.titan-workspace h2 { font-size: clamp(1.3rem, 2.7vw, 1.75rem); line-height: 1.25; }
+.titan-workspace p { margin: 4px 0 0; color: var(--muted-foreground); }
+.titan-panel { min-width: 0; padding: clamp(14px, 2vw, 22px); border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.titan-setup, .titan-desk, .titan-result { display: grid; gap: 16px; min-width: 0; }
+.titan-fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.titan-fields label, .titan-custom { display: grid; gap: 5px; min-width: 0; align-content: start; font-weight: 600; }
+.titan-passage-select { grid-column: 1 / -1; }
+.titan-workspace :is(select, input:not([type=checkbox]), textarea) { width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; background: var(--background); color: var(--foreground); border: 1px solid var(--border-strong); border-radius: 7px; font: inherit; }
+.titan-workspace select option { background: var(--surface); color: var(--foreground); }
+.titan-workspace small { color: var(--muted-foreground); font-weight: 400; }
+.titan-custom textarea { min-height: 6.5rem; }
+.titan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.titan-workspace button { min-height: 40px; padding: 7px 13px; background: var(--surface-muted); color: var(--foreground); border: 1px solid var(--border-strong); border-radius: 7px; font: 650 14px/1.25 var(--font-ui); cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease; }
+.titan-workspace button:enabled:hover { background: var(--surface-raised); border-color: var(--primary); }
+.titan-workspace button.titan-primary, .titan-workspace button.titan-primary:enabled:hover { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+.titan-workspace button:disabled { opacity: .62; cursor: default; }
+.titan-workspace :is(input, select, textarea, button, summary, [tabindex]):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.titan-desk-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.titan-clock { padding: 5px 11px; border: 1px solid var(--border-strong); border-radius: 8px; font-size: clamp(1.3rem, 3vw, 1.65rem); font-weight: 650; font-variant-numeric: tabular-nums; }
+.titan-reference { font-size: clamp(1.1rem, 2.4vw, 1.43rem); line-height: 1.75; }
+.titan-reference details { margin-top: 10px; font: 400 14px/1.5 var(--font-ui); }
+.titan-reference details p { max-height: 16rem; overflow: auto; white-space: pre-wrap; }
+.titan-prompt { max-height: clamp(8.25rem, 23vh, 14rem); overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; scrollbar-gutter: stable; overscroll-behavior: contain; }
+.titan-prompt [data-state=correct] { color: var(--foreground); }
+.titan-prompt [data-state=pending], .titan-continuation { color: var(--muted-foreground); }
+.titan-prompt [data-state=incorrect] { color: var(--destructive); text-decoration: underline 2px; }
+.titan-prompt [data-titan-caret=true] { background: color-mix(in srgb, var(--primary) 17%, transparent); outline: 1px solid var(--primary); outline-offset: 1px; }
+[data-reference-caret=underline] .titan-prompt [data-titan-caret=true] { background: transparent; outline: none; box-shadow: inset 0 -2px var(--primary); }
+.titan-end-caret { display: inline-block; width: 2px; height: .9em; }
+.titan-answer { display: grid; gap: 10px; }
+.titan-answer label { font-weight: 650; }
+.titan-workspace .titan-editor { min-height: clamp(6rem, 16vh, 11rem); font-size: clamp(1.05rem, 2.4vw, 1.35rem); line-height: 1.65; resize: vertical; }
+.titan-projection { min-height: 2rem; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.titan-keyboard { display: grid; gap: 4px; }
+.titan-keyboard > button { justify-self: start; }
+.titan-keyboard > div { display: flex; flex-wrap: wrap; gap: 4px; }
+.titan-keyboard button { min-width: 40px; padding-inline: 7px; }
+.titan-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 10px; margin: 0; }
+.titan-metrics > div { padding: 10px; background: var(--surface-muted); border: 1px solid var(--border); border-radius: 7px; }
+.titan-metrics dt { font-size: 14px; }
+.titan-metrics dd { margin: 0; font-size: 1.5rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.titan-word-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr)); gap: 10px; margin: 0; padding-block: 8px; border-block: 1px solid var(--border); }
+.titan-word-totals dt { color: var(--muted-foreground); font-size: .875rem; }
+.titan-word-totals dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.titan-word-review { display: grid; gap: 8px; min-width: 0; }
+.titan-word-review ul { margin: 4px 0; padding-inline-start: 18px; }
+.titan-transcripts { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); margin-block: 12px; }
+.titan-transcripts > div { min-width: 0; }
+.titan-transcripts pre { max-height: 15rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; border: 1px solid var(--border); border-radius: 8px; font: 400 1rem/1.65 var(--font-ui); }
+.titan-transcripts pre[lang=hi] { font-family: "Noto Serif Devanagari", "Nirmala UI", serif; }
+.titan-check { display: flex; align-items: center; gap: 8px; }
+.titan-scroll-table { min-width: 0; overflow-x: auto; }
+.titan-scroll-table table { width: 100%; border-collapse: collapse; text-align: start; }
+.titan-scroll-table :is(th, td) { padding: 8px; vertical-align: top; text-align: start; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.titan-scroll-table td { max-width: 16rem; }
+.titan-history summary { cursor: pointer; font-weight: 650; }
+.titan-history summary span { margin-inline-start: 10px; font-weight: 400; color: var(--muted-foreground); }
+.titan-history ul { list-style: none; padding: 0; margin: 8px 0; }
+.titan-history li { padding: 6px 0; display: grid; gap: 4px 10px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.titan-mastery { margin-top: 16px; }
+.titan-status { padding-inline: 5px; }
+@media (max-width: 760px), (max-height: 640px) {
+  .titan-desk > .titan-desk-header {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    align-self: start;
+    padding-block: 4px;
+    background: var(--background);
+  }
+}
+@media (max-width: 520px) and (max-height: 540px) {
+  .titan-desk > .titan-desk-header p { display: none; }
+  .titan-desk > .titan-desk-header .titan-clock { padding-block: 2px; font-size: 1.15rem; }
+}
+@media (max-width: 520px) { .titan-content { padding: 12px; } .titan-history li { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .titan-workspace button { transition: none; } }

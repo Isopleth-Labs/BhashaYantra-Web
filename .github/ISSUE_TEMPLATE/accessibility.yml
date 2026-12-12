@@ -1,0 +1,13 @@
+name: Accessibility issue
+description: Report a keyboard or assistive-technology barrier
+body:
+  - type: markdown
+    attributes:
+      value: Use synthetic data. Contact Isopleth Labs privately about vulnerabilities or account details.
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Include device, OS, browser, assistive technology, expected behavior, and observed behavior.
+    validations:
+      required: true

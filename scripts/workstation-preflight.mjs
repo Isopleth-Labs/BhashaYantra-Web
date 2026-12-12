@@ -1,0 +1,76 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadEnv } from 'vite';
+import { assertBuildCloudConfig } from '../experiences/workstation/build-cloud-config.ts';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const argument = process.argv.find(value => value.startsWith('--origin='));
+const originValue = argument?.slice('--origin='.length) ?? 'http://localhost:5173';
+const online = process.argv.includes('--online');
+
+async function preflight() {
+  const origin = new URL(originValue);
+  const localOrigin = origin.protocol === 'http:'
+    && ['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname)
+    && origin.port === '5173';
+  if ((!localOrigin && origin.protocol !== 'https:') || origin.username || origin.password
+    || origin.pathname !== '/' || origin.search || origin.hash) {
+    throw new Error('Invalid origin');
+  }
+  const fileValues = loadEnv('production', path.join(root, 'experiences/workstation'), 'VITE_SUPABASE_');
+  const processValues = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('VITE_SUPABASE_')));
+  const config = assertBuildCloudConfig({ ...fileValues, ...processValues });
+  if (!config) {
+    console.log(JSON.stringify({ configured: false, checks: [], status: 'missing-public-backend-configuration' }, null, 2));
+    process.exitCode = 1;
+    return;
+  }
+  const checks = [];
+  if (online) {
+    const endpoints = [
+      { name: 'auth-settings', path: '/auth/v1/settings', method: 'GET' },
+      ...['register-device', 'account-me', 'login-with-username', 'request-email-otp',
+        'verify-email-otp', 'translate-text', 'create-payment-link', 'payment-status']
+        .map(name => ({ name, path: `/functions/v1/${name}`, method: 'OPTIONS' })),
+    ];
+    const requiredHeaders = ['authorization', 'apikey', 'content-type', 'x-client-info'];
+    checks.push(...await Promise.all(endpoints.map(async endpoint => {
+      try {
+        const response = await fetch(config.url + endpoint.path, {
+          method: endpoint.method,
+          headers: {
+            apikey: config.publishableKey,
+            Origin: origin.origin,
+            ...(endpoint.method === 'OPTIONS' ? {
+              'Access-Control-Request-Method': 'POST',
+              'Access-Control-Request-Headers': requiredHeaders.join(', '),
+            } : {}),
+          },
+          redirect: 'error',
+          signal: AbortSignal.timeout(15_000),
+        });
+        const allowedOrigin = response.headers.get('access-control-allow-origin') === origin.origin;
+        const headers = (response.headers.get('access-control-allow-headers') ?? '').toLowerCase().split(',').map(value => value.trim());
+        const methods = (response.headers.get('access-control-allow-methods') ?? '').toUpperCase().split(',').map(value => value.trim());
+        const preflightAllowed = endpoint.method !== 'OPTIONS'
+          || (requiredHeaders.every(header => headers.includes(header)) && methods.includes('POST'));
+        return { name: endpoint.name, status: response.status, allowedOrigin,
+          passed: response.ok && allowedOrigin && preflightAllowed };
+      } catch {
+        // URLs, keys, bodies and raw network errors never go into the report.
+        return { name: endpoint.name, status: 'network-unavailable', passed: false };
+      }
+    })));
+  }
+  const passed = checks.every(check => check.passed);
+  console.log(JSON.stringify({ configured: true, clientKeyKind: 'publishable', online,
+    checks, status: passed ? 'configuration-checks-passed' : 'connection-checks-failed',
+    limitation: 'Connection and CORS checks only. No account login, OTP, device registration, entitlement, database, translation or payment operation is performed.' }, null, 2));
+  if (!passed) process.exitCode = 1;
+}
+
+await preflight().catch(() => {
+  console.log(JSON.stringify({ status: 'invalid-public-configuration', checks: [],
+    limitation: 'Values and raw errors are intentionally omitted.' }));
+  process.exitCode = 1;
+});

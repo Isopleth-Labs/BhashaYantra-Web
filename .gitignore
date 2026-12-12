@@ -1,0 +1,137 @@
+# dependencies
+/node_modules
+**/node_modules/
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/.vinext/
+/out/
+
+# misc
+.DS_Store
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# local environment
+.[Ee][Nn][Vv]
+.[Ee][Nn][Vv].*
+!/.env.example
+
+# Private workstation/deployment state (never upload to GitHub)
+# Portable case matching: the safety guard also rejects mixed-case paths on
+# Linux. Only these two exact root placeholder files may be published.
+**/.[Oo][Pp][Ee][Nn][Aa][Ii]/*
+!/.openai/hosting.example.json
+**/.[Pp][Rr][Ii][Vv][Aa][Tt][Ee]/
+**/[Bb][Aa][Cc][Kk][Uu][Pp][Ss]/
+**/[Cc][Oo][Nn][Vv][Ee][Rr][Ss][Aa][Tt][Ii][Oo][Nn][Ss]/
+**/[Ll][Oo][Cc][Aa][Ll]-[Oo][Nn][Ll][Yy]/
+**/[Ee][Nn][Cc][Rr][Yy][Pp][Tt][Ee][Dd]/
+**/.[Ss][Ss][Hh]/
+**/.[Aa][Ww][Ss]/
+**/.[Gg][Cc][Ll][Oo][Uu][Dd]/
+**/.[Cc][Oo][Dd][Ee][Xx]/
+**/.[Gg][Ee][Mm][Ii][Nn][Ii]/
+**/.[Aa][Nn][Tt][Ii][Gg][Rr][Aa][Vv][Ii][Tt][Yy]/
+**/.[Cc][Ll][Aa][Uu][Dd][Ee]/
+**/.[Ww][Rr][Aa][Nn][Gg][Ll][Ee][Rr]/
+.[Dd][Ee][Vv].[Vv][Aa][Rr][Ss]
+.[Dd][Ee][Vv].[Vv][Aa][Rr][Ss].*
+.[Nn][Pp][Mm][Rr][Cc]
+.[Nn][Ee][Tt][Rr][Cc]
+.[Ee][Nn][Vv][Rr][Cc]
+.[Hh][Tt][Pp][Aa][Ss][Ss][Ww][Dd]
+[Aa][Uu][Tt][Hh].[Jj][Ss][Oo][Nn]
+[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]
+[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss].[Jj][Ss][Oo][Nn]
+[Ss][Ee][Cc][Rr][Ee][Tt]
+[Ss][Ee][Cc][Rr][Ee][Tt][Ss]
+[Ss][Ee][Cc][Rr][Ee][Tt].[Jj][Ss][Oo][Nn]
+[Ss][Ee][Cc][Rr][Ee][Tt][Ss].[Jj][Ss][Oo][Nn]
+[Tt][Oo][Kk][Ee][Nn]
+[Tt][Oo][Kk][Ee][Nn][Ss]
+[Tt][Oo][Kk][Ee][Nn].[Jj][Ss][Oo][Nn]
+[Tt][Oo][Kk][Ee][Nn][Ss].[Jj][Ss][Oo][Nn]
+[Ss][Ee][Rr][Vv][Ii][Cc][Ee][-_][Aa][Cc][Cc][Oo][Uu][Nn][Tt]*.[Jj][Ss][Oo][Nn]
+
+# Keys, raw conversations, archives, database exports and diagnostic captures.
+*.[Pp][Ee][Mm]
+*.[Kk][Ee][Yy]
+*.[Pp]12
+*.[Pp][Ff][Xx]
+*.[Jj][Kk][Ss]
+*.[Kk][Ee][Yy][Ss][Tt][Oo][Rr][Ee]
+*.[Ss][Qq][Ll][Ii][Tt][Ee]
+*.[Ss][Qq][Ll][Ii][Tt][Ee]3
+*.[Dd][Bb]
+*.[Ll][Oo][Gg]
+*.[Zz][Ii][Pp]
+*.[Gg][Zz]
+*.7[Zz]
+*.[Rr][Aa][Rr]
+*.[Tt][Aa][Rr]
+*.[Bb][Uu][Nn][Dd][Ll][Ee]
+*.[Jj][Ss][Oo][Nn][Ll]
+*.[Tt][Ss][Bb][Uu][Ii][Ll][Dd][Ii][Nn][Ff][Oo]
+*.[Ss][Qq][Ll]
+# Reviewed backend source only. Unknown SQL and database exports remain local;
+# scripts/backend-source-policy.mjs independently enforces this exact selection.
+!/backend/supabase/migrations/20260803092709_initial_schema.sql
+!/backend/supabase/migrations/20260803093000_auth_rls.sql
+!/backend/supabase/migrations/20260810141000_account_workspaces.sql
+!/backend/supabase/migrations/20260810175500_auth_workspace_roles.sql
+!/backend/supabase/migrations/20260811233000_jwt_trials_and_usernames.sql
+!/backend/supabase/migrations/20260812013000_device_licensing.sql
+!/backend/supabase/migrations/20260812023000_security_advisor_hardening.sql
+!/backend/supabase/migrations/20260813105019_security_contract_hardening.sql
+!/backend/supabase/migrations/20260813113054_retire_legacy_password_credentials.sql
+!/backend/supabase/migrations/20260813113159_remove_password_login_state.sql
+!/backend/supabase/migrations/20260813113337_enforce_passwordless_token_methods.sql
+!/backend/supabase/migrations/20260813144624_enable_password_and_otp_login.sql
+!/backend/supabase/migrations/20260822143000_razorpay_payment_links.sql
+!/backend/supabase/migrations/20260822183000_permanent_paid_entitlements.sql
+!/backend/supabase/migrations/20261107193000_fresh_entitlement_and_device_revocation.sql
+!/backend/supabase/migrations/20261113090000_email_provider_health.sql
+!/backend/supabase/migrations/20261206160000_arena_private_rooms.sql
+!/backend/supabase/migrations/20261206170000_arena_challenge_agreement.sql
+!/backend/supabase/tests/rls.test.sql
+!/backend/supabase/tests/fresh-authorization.test.sql
+!/backend/supabase/tests/email-health.test.sql
+# The Supabase CLI also creates local state when run from the website root.
+**/[Ss][Uu][Pp][Aa][Bb][Aa][Ss][Ee]/.[Tt][Ee][Mm][Pp]/
+**/[Ss][Uu][Pp][Aa][Bb][Aa][Ss][Ee]/.[Bb][Rr][Aa][Nn][Cc][Hh][Ee][Ss]/
+**/[Ss][Uu][Pp][Aa][Bb][Aa][Ss][Ee]/[Ss][Nn][Ii][Pp][Pp][Ee][Tt][Ss]/
+/backend/**/.[Tt][Ee][Mm][Pp]/
+/backend/**/.[Bb][Rr][Aa][Nn][Cc][Hh][Ee][Ss]/
+/backend/**/[Ss][Ee][Ee][Dd].[Ss][Qq][Ll]
+/backend/**/[Ss][Ee][Ee][Dd][Ss]/
+*.[Dd][Uu][Mm][Pp]
+*.[Hh][Aa][Rr]
+*.[Hh][Ee][Aa][Pp][Ss][Nn][Aa][Pp][Ss][Hh][Oo][Tt]
+
+# Working artwork/QA contains local paths and session evidence, not product code
+/scrollcraft/builds/
+/lab/
+
+# deployment and generated files
+.vercel
+next-env.d.ts
+/dist/
+/experiences/workstation/dist/
+/public/workstation/
+/outputs/
+/work/

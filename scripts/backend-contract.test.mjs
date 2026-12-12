@@ -1,0 +1,1909 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createHash, createHmac, webcrypto } from 'node:crypto';
+import path from 'node:path';
+import vm from 'node:vm';
+import ts from 'typescript';
+import { backendSourcePaths } from './backend-source-policy.mjs';
+
+// Execute the reviewed handlers, never a deployed service. The Redis stand-in
+// below models observable protocol responses; it does not execute/certify Lua,
+// gateway JWT verification, SQL/RLS or a provider's real acceptance/delivery.
+const sdkImport = 'https://esm.sh/@supabase/supabase-js@2.112.0';
+const sources = new Map(backendSourcePaths.filter(file => file.endsWith('.ts')).map(file => [
+  file, ts.transpileModule(readFileSync(new URL(`../backend/${file}`, import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText,
+]));
+const cacheUrl = 'https://cache.example.invalid';
+const serviceUrl = 'https://backend.example.invalid';
+const email = 'learner@example.test';
+const userId = '11111111-1111-4111-8111-111111111111';
+const orderId = '22222222-2222-4222-8222-222222222222';
+const syntheticEnvironment = Object.freeze({
+  UPSTASH_REDIS_REST_URL: cacheUrl,
+  UPSTASH_REDIS_REST_TOKEN: 'synthetic-cache-token',
+  OTP_HMAC_SECRET: 'synthetic-test-hmac',
+  BREVO_API_KEY: 'synthetic-provider-token',
+  BREVO_SENDER_EMAIL: 'sender@example.test',
+  BREVO_SENDER_NAME: 'Synthetic test sender',
+  SUPABASE_URL: serviceUrl,
+  SUPABASE_ANON_KEY: 'synthetic-public-client',
+  SUPABASE_SERVICE_ROLE_KEY: 'synthetic-admin-client',
+  RAZORPAY_WEBHOOK_SECRET: 'synthetic-webhook-hmac',
+  RAZORPAY_KEY_ID: 'synthetic-payment-id',
+  RAZORPAY_KEY_SECRET: 'synthetic-payment-token',
+});
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+const plain = value => JSON.parse(JSON.stringify(value));
+const token = (claims = {}) => `synthetic.${Buffer.from(JSON.stringify({ sub: userId, exp: Math.floor(Date.now() / 1000) + 60, ...claims })).toString('base64url')}.unsigned`;
+
+function runtime({ network, environment = {}, sdk, abortSignal = AbortSignal, bodyClock = performance, createHttpClient } = {}) {
+  const calls = [];
+  const sdkCalls = [];
+  const httpClientCalls = [];
+  const handlers = new Map();
+  const modules = new Map();
+  const variables = { ...syntheticEnvironment, ...environment };
+  let loading = '';
+  const context = vm.createContext({
+    Request, Response, Headers, URL, TextEncoder, TextDecoder, atob, btoa, AbortSignal: abortSignal, performance: bodyClock,
+    crypto: webcrypto,
+    Deno: {
+      env: { get: name => variables[name] },
+      serve: handler => { handlers.set(loading, handler); },
+      ...(createHttpClient === undefined ? {} : { createHttpClient: options => {
+        httpClientCalls.push(plain(options));
+        return createHttpClient(options);
+      } }),
+    },
+    fetch: async (input, init = {}) => {
+      const url = typeof input === 'string' ? input : String(input);
+      const call = { url, ...init };
+      calls.push(call);
+      assert.ok(network, 'unexpected network operation: the test must provide a mock');
+      return network(call);
+    },
+  });
+  function load(file) {
+    assert.ok(sources.has(file), `unreviewed module: ${file}`);
+    if (modules.has(file)) return modules.get(file).exports;
+    const loadedModule = { exports: {} };
+    modules.set(file, loadedModule);
+    const require = specifier => {
+      if (specifier === sdkImport) return {
+        createClient: (...args) => {
+          sdkCalls.push(args);
+          assert.ok(sdk, 'unexpected account SDK operation');
+          return sdk(...args);
+        },
+      };
+      assert.ok(specifier.startsWith('.'), `unmocked dependency: ${specifier}`);
+      return load(path.posix.normalize(path.posix.join(path.posix.dirname(file), specifier)));
+    };
+    const previous = loading;
+    loading = file;
+    new vm.Script(`(function(require, module, exports) {\n${sources.get(file)}\n})`, { filename: file })
+      .runInContext(context, { timeout: 1000 })(require, loadedModule, loadedModule.exports);
+    loading = previous;
+    return loadedModule.exports;
+  }
+  return {
+    calls, sdkCalls, httpClientCalls, load,
+    async invokeRequest(name, request) {
+      const file = `supabase/functions/${name}/index.ts`;
+      load(file);
+      return handlers.get(file)(request);
+    },
+    async invoke(name, body, { method = 'POST', origin = 'http://localhost:5173', authorization, headers = {} } = {}) {
+      const file = `supabase/functions/${name}/index.ts`;
+      load(file);
+      const request = new Request(`https://edge.example.invalid/${name}`, {
+        method,
+        headers: {
+          ...(origin ? { Origin: origin } : {}),
+          ...(authorization ? { Authorization: authorization } : {}),
+          'Content-Type': 'application/json', ...headers,
+        },
+        ...(method !== 'OPTIONS' && method !== 'GET' ? { body: typeof body === 'string' ? body : JSON.stringify(body ?? {}) } : {}),
+      });
+      return handlers.get(file)(request);
+    },
+  };
+}
+
+test('legacy keep-alive rejects unusable server verifier configuration before network access', async t => {
+  const cronInput = webcrypto.randomUUID();
+  for (const [label, value] of [['missing', undefined], ['empty', ''], ['nonhexadecimal', 'g'.repeat(64)], ['wrong length', '0'.repeat(63)]]) {
+    await t.test(label, async () => {
+      const app = runtime({ environment: { KEEP_ALIVE_SECRET_HASH: value } });
+      const response = await app.invoke('keep-alive', {}, { headers: { 'x-keepalive-secret': cronInput } });
+      assert.equal(response.status, 401);
+      assert.deepEqual(await response.json(), { error: 'Unauthorized' });
+      assert.deepEqual(app.calls, []);
+    });
+  }
+});
+
+test('legacy keep-alive authorizes only the configured original header input', async t => {
+  const cronInput = webcrypto.randomUUID();
+  const verifier = createHash('sha256').update(cronInput).digest('hex');
+  const environment = { KEEP_ALIVE_SECRET_HASH: verifier };
+  for (const [label, value] of [['missing header', undefined], ['wrong input', `${cronInput}-different`], ['digest presented as input', verifier]]) {
+    await t.test(label, async () => {
+      const app = runtime({ environment });
+      const headers = value === undefined ? {} : { 'x-keepalive-secret': value };
+      const response = await app.invoke('keep-alive', {}, { headers });
+      assert.equal(response.status, 401);
+      assert.deepEqual(await response.json(), { error: 'Unauthorized' });
+      assert.deepEqual(app.calls, []);
+    });
+  }
+  await t.test('authorized request retains the limiter and service PATCH', async () => {
+    const app = runtime({ environment, network: call => {
+      if (call.url === cacheUrl) return json({ result: [1, 1, 86400] });
+      assert.equal(call.url, serviceUrl + '/rest/v1/keepalive_status?id=eq.1');
+      assert.equal(call.method, 'PATCH');
+      return new Response(null, { status: 204 });
+    } });
+    const response = await app.invoke('keep-alive', {}, { headers: { 'x-keepalive-secret': cronInput } });
+    assert.equal(response.status, 204);
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    assert.equal(app.calls.length, 2);
+  });
+});
+
+function otpNetwork({ providerStatus = 201, outage = false, limited = false, cleanupFailure = false,
+  dayUsed = 0, dayUnavailable = false, hourLimited = false } = {}) {
+  const store = new Map();
+  const attempts = new Map();
+  const messages = [];
+  const commands = [];
+  const network = call => {
+    if (call.url === 'https://api.brevo.com/v3/smtp/email') {
+      messages.push(JSON.parse(call.body));
+      return json({ messageId: 'synthetic-message' }, providerStatus);
+    }
+    assert.equal(call.url, cacheUrl, 'only the intercepted cache/provider endpoints are permitted');
+    const command = JSON.parse(call.body);
+    commands.push(command);
+    if (outage) return json({ error: 'synthetic outage' }, 503);
+    const [operation, script, keyCount, ...args] = command;
+    if (operation === 'SET') {
+      const [, key, value] = command;
+      if (command.includes('NX') && store.has(key)) return json({ result: null });
+      store.set(key, value);
+      return json({ result: 'OK' });
+    }
+    if (operation === 'DEL') {
+      if (cleanupFailure) return json({ error: 'synthetic cleanup failure' }, 503);
+      for (const key of command.slice(1)) store.delete(key);
+      return json({ result: 1 });
+    }
+    assert.equal(operation, 'EVAL');
+    assert.equal(typeof script, 'string');
+    if (keyCount === 1) {
+      const [key, cost, limit, windowSeconds] = args;
+      if (key === 'rate:otp-request-day:all') {
+        if (dayUnavailable) return json({ error: 'synthetic daily limiter outage' }, 503);
+        if (dayUsed + cost > limit) return json({ result: [0, dayUsed, windowSeconds] });
+        dayUsed += cost;
+        return json({ result: [1, dayUsed, windowSeconds] });
+      }
+      if (hourLimited && key.startsWith('rate:otp-request-hour:')) return json({ result: [0, 5, 37] });
+      return json({ result: limited ? [0, 120, 37] : [1, Number(command[4]), 60] });
+    }
+    assert.equal(keyCount, 2);
+    const [challengeKey, attemptKey, suppliedDigest, maxAttempts] = args;
+    if (!store.has(challengeKey)) return json({ result: ['expired'] });
+    const stored = store.get(challengeKey);
+    if (JSON.parse(stored).digest !== suppliedDigest) {
+      const count = (attempts.get(attemptKey) ?? 0) + 1;
+      attempts.set(attemptKey, count);
+      if (count >= maxAttempts) { store.delete(challengeKey); return json({ result: ['locked'] }); }
+      return json({ result: ['invalid', String(count)] });
+    }
+    store.delete(challengeKey);
+    attempts.delete(attemptKey);
+    return json({ result: ['verified', stored] });
+  };
+  return { network, store, commands, messages };
+}
+
+const otpRequest = { email, intent: 'sign-in', role: 'student' };
+const deviceHash = 'a'.repeat(64);
+const currentProfile = overrides => ({
+  user_id: userId, username: 'learner', display_name: 'Learner',
+  account_role: 'student', account_status: 'active', plan_tier: 'pro',
+  trial_ends_at: null, device_limit: 1, ...overrides,
+});
+const translationRequest = { text: 'Hello', sourceLanguage: 'en', targetLanguage: 'hi', deviceHash };
+
+function accountNetwork({ profile = currentProfile(), devices = [{ user_id: userId, device_hash: deviceHash, revoked_at: null }], deviceCount, countHeader, onward } = {}) {
+  return call => {
+    if (call.url === `${serviceUrl}/auth/v1/user`) return json({ id: userId, email });
+    const url = new URL(call.url);
+    if (url.pathname === '/rest/v1/profiles') {
+      assert.equal(url.searchParams.get('user_id'), `eq.${userId}`);
+      assert.equal(url.searchParams.get('limit'), '1');
+      assert.equal(call.headers.Authorization.startsWith('Bearer synthetic.'), true);
+      assert.equal(call.headers.apikey, syntheticEnvironment.SUPABASE_ANON_KEY);
+      return json([profile]);
+    }
+    if (url.pathname === '/rest/v1/registered_devices') {
+      assert.equal(url.searchParams.get('user_id'), `eq.${userId}`);
+      assert.equal(url.searchParams.get('revoked_at'), 'is.null');
+      assert.equal(call.headers.apikey, syntheticEnvironment.SUPABASE_ANON_KEY);
+      if (call.method === 'HEAD') {
+        assert.equal(url.searchParams.get('device_hash'), null);
+        assert.equal(url.searchParams.get('limit'), '1');
+        assert.equal(call.headers.Prefer, 'count=exact');
+        const total = typeof deviceCount === 'function' ? deviceCount()
+          : deviceCount ?? devices.filter(device => device.user_id === userId && device.revoked_at === null).length;
+        const range = countHeader === undefined ? `${total === 0 ? '*' : '0-0'}/${total}` : countHeader;
+        return new Response(null, { status: 200, headers: range === null ? {} : { 'Content-Range': range } });
+      }
+      assert.equal(url.searchParams.get('device_hash'), `eq.${deviceHash}`);
+      return json(devices);
+    }
+    if (call.url === cacheUrl) return json({ result: [1, Number(JSON.parse(call.body)[4]), 60] });
+    assert.ok(onward, 'unexpected private/provider operation');
+    return onward(call);
+  };
+}
+
+test('all browser-facing handlers answer exact-origin preflight without private operations', async t => {
+  for (const name of ['account-me', 'register-device', 'translate-text', 'create-payment-link', 'payment-status', 'request-email-otp', 'verify-email-otp', 'login-with-username']) {
+    await t.test(name, async () => {
+      const app = runtime();
+      for (const origin of ['http://localhost:5173', 'http://127.0.0.1:5173']) {
+        const response = await app.invoke(name, null, { method: 'OPTIONS', origin });
+        assert.equal(response.status, 204);
+        assert.equal(response.headers.get('Access-Control-Allow-Origin'), origin);
+        assert.equal(response.headers.get('Vary'), 'Origin');
+        assert.equal(response.headers.get('Cache-Control'), 'no-store');
+      }
+      for (const origin of ['https://localhost:5173.evil.test', 'http://localhost:5174', 'null']) {
+        const response = await app.invoke(name, {}, { origin });
+        assert.equal(response.status, 403);
+        assert.equal(response.headers.get('Access-Control-Allow-Origin'), null);
+      }
+      assert.equal(app.calls.length, 0);
+      assert.equal(app.sdkCalls.length, 0);
+    });
+  }
+});
+
+test('isolated web deployment restricts browser traffic to one configured HTTPS origin', async () => {
+  const origin = 'https://beta.example.test';
+  const app = runtime({ environment: { BHASHAYANTRA_WEB_ORIGIN: origin } });
+  const preflight = await app.invoke('request-email-otp', null, { origin, method: 'OPTIONS' });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), origin);
+  assert.equal(preflight.headers.get('Vary'), 'Origin');
+  const allowed = await app.invoke('request-email-otp', {}, { origin });
+  assert.equal(allowed.status, 400);
+  assert.equal(allowed.headers.get('Access-Control-Allow-Origin'), origin);
+
+  for (const unrelatedOrigin of ['https://other.example.test', 'http://localhost:5173']) {
+    const denied = await app.invoke('request-email-otp', {}, { origin: unrelatedOrigin });
+    assert.equal(denied.status, 403);
+    assert.equal(denied.headers.get('Access-Control-Allow-Origin'), null);
+  }
+  for (const invalid of ['', 'http://beta.example.test', `${origin}/workspace`]) {
+    const invalidConfig = runtime({ environment: { BHASHAYANTRA_WEB_ORIGIN: invalid } });
+    const denied = await invalidConfig.invoke('request-email-otp', null, { origin, method: 'OPTIONS' });
+    assert.equal(denied.status, 403);
+    assert.equal(denied.headers.get('Access-Control-Allow-Origin'), null);
+  }
+  assert.deepEqual(app.calls, []);
+});
+
+test('invalid registration and translation input is rejected before Auth, database or Redis I/O', async () => {
+  for (const name of ['register-device', 'translate-text']) {
+    const app = runtime();
+    const invalid = await app.invoke(name, {}, { authorization: `Bearer ${token()}` });
+    assert.equal(invalid.status, 400);
+    const request = new Request('https://edge.example.invalid/control', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json', 'Content-Length': '65537' },
+      body: '{}',
+    });
+    const oversized = await app.invokeRequest(name, request);
+    assert.equal(oversized.status, 413);
+    assert.deepEqual(app.calls, []);
+  }
+});
+
+test('missing, malformed and expired bearer credentials are rejected before private calls', async t => {
+  // A parsed synthetic token is not a signed JWT. Signature validation remains
+  // the hosted gateway's responsibility and is not claimed by this harness.
+  for (const name of ['account-me', 'register-device', 'translate-text', 'create-payment-link', 'payment-status']) {
+    await t.test(name, async () => {
+      const app = runtime();
+      for (const authorization of [undefined, 'Basic synthetic', 'Bearer invalid', `Bearer ${token({ exp: 1 })}`, `Bearer ${token({ sub: '' })}`]) {
+        const response = await app.invoke(name, {}, { authorization });
+        assert.equal(response.status, 401);
+        assert.deepEqual(await response.json(), { error: 'Unauthorized' });
+      }
+      assert.equal(app.calls.length, 0);
+      assert.equal(app.sdkCalls.length, 0);
+    });
+  }
+});
+
+test('OTP request validates intent, role, email and signup metadata before creating a challenge', async () => {
+  const app = runtime();
+  for (const invalid of [
+    { ...otpRequest, email: 'not-an-address' }, { ...otpRequest, intent: 'admin' },
+    { ...otpRequest, role: 'admin' }, { ...otpRequest, intent: 'create', username: '../root' },
+    { ...otpRequest, displayName: 'x'.repeat(81) },
+  ]) assert.equal((await app.invoke('request-email-otp', invalid)).status, 400);
+  assert.equal(app.calls.length, 0);
+});
+
+test('OTP request fails closed on central limiter outage and exposes no provider credentials', async () => {
+  const fake = otpNetwork({ outage: true });
+  const app = runtime(fake);
+  const response = await app.invoke('request-email-otp', otpRequest);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: 'Service temporarily unavailable' });
+  assert.equal(fake.messages.length, 0);
+  assert.equal(fake.store.size, 0);
+  assert.equal(fake.commands.length, 1);
+});
+
+test('missing rate-limit credentials fail closed without trying another provider', async () => {
+  const app = runtime({ environment: { UPSTASH_REDIS_REST_TOKEN: undefined } });
+  const response = await app.invoke('request-email-otp', otpRequest);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: 'Service temporarily unavailable' });
+  assert.equal(app.calls.length, 0);
+});
+
+test('OTP global limit returns Retry-After and never reaches sender/challenge writes', async () => {
+  const fake = otpNetwork({ limited: true });
+  const response = await runtime(fake).invoke('request-email-otp', otpRequest);
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get('Retry-After'), '37');
+  assert.equal(fake.messages.length, 0);
+  assert.equal(fake.commands.length, 1);
+});
+
+test('synthetic provider acceptance returns only a challenge reference; resending observes cooldown', async () => {
+  const fake = otpNetwork();
+  const app = runtime(fake);
+  const response = await app.invoke('request-email-otp', { ...otpRequest, email: `  ${email.toUpperCase()}  ` });
+  assert.equal(response.status, 202);
+  const body = await response.json();
+  assert.deepEqual(Object.keys(body).sort(), ['challengeId', 'expiresIn']);
+  assert.match(body.challengeId, /^[0-9a-f-]{36}$/);
+  assert.equal(body.expiresIn, 300);
+  assert.equal(fake.messages.length, 1);
+  assert.deepEqual(fake.messages[0].to, [{ email }]);
+  assert.match(fake.messages[0].subject, /^\d{6} is your BhashaYantra verification code$/);
+  assert.equal(JSON.stringify(body).includes(syntheticEnvironment.BREVO_API_KEY), false);
+  assert.equal((await app.invoke('request-email-otp', otpRequest)).status, 429);
+  assert.equal(fake.messages.length, 1);
+});
+
+test('the global 24-hour OTP attempt budget spans recipients and rejects before another challenge or send', async () => {
+  const fake = otpNetwork({ dayUsed: 249 });
+  const app = runtime(fake);
+  const accepted = await app.invoke('request-email-otp', { ...otpRequest, email: 'first@example.test' });
+  assert.equal(accepted.status, 202);
+  const denied = await app.invoke('request-email-otp', { ...otpRequest, email: 'second@example.test' });
+  assert.equal(denied.status, 429);
+  assert.equal(denied.headers.get('Retry-After'), '86400');
+  assert.deepEqual(await denied.json(), { error: 'Too many codes requested. Try again later.' });
+  const reservations = fake.commands.filter(command => command[3] === 'rate:otp-request-day:all');
+  assert.equal(reservations.length, 2);
+  for (const command of reservations) assert.deepEqual(command.slice(2), [1, 'rate:otp-request-day:all', 1, 250, 86400]);
+  assert.equal(fake.messages.length, 1);
+  assert.deepEqual(fake.messages[0].to, [{ email: 'first@example.test' }]);
+  assert.equal([...fake.store.keys()].filter(key => key.startsWith('otp:challenge:')).length, 1);
+});
+
+test('hourly and cooldown rejections do not consume the shared 24-hour send-attempt budget', async t => {
+  await t.test('hourly rejection', async () => {
+    const fake = otpNetwork({ hourLimited: true });
+    const response = await runtime(fake).invoke('request-email-otp', otpRequest);
+    assert.equal(response.status, 429);
+    assert.equal(fake.commands.some(command => command[3] === 'rate:otp-request-day:all'), false);
+    assert.equal(fake.messages.length, 0);
+    assert.equal(fake.store.size, 0);
+  });
+  await t.test('cooldown rejection after one accepted request', async () => {
+    const fake = otpNetwork();
+    const app = runtime(fake);
+    assert.equal((await app.invoke('request-email-otp', otpRequest)).status, 202);
+    assert.equal((await app.invoke('request-email-otp', otpRequest)).status, 429);
+    assert.equal(fake.commands.filter(command => command[3] === 'rate:otp-request-day:all').length, 1);
+    assert.equal(fake.messages.length, 1);
+  });
+});
+
+test('an exhausted daily OTP budget writes no OTP challenge and makes no provider request', async () => {
+  const fake = otpNetwork({ dayUsed: 250 });
+  const app = runtime(fake);
+  const response = await app.invoke('request-email-otp', otpRequest);
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get('Retry-After'), '86400');
+  assert.equal(fake.messages.length, 0);
+  assert.equal([...fake.store.keys()].some(key => key.startsWith('otp:challenge:')), false);
+  assert.equal(fake.commands.at(-1)[3], 'rate:otp-request-day:all');
+  assert.equal(app.sdkCalls.length, 0);
+});
+
+test('unavailable or malformed daily OTP budget decisions fail closed before code storage and delivery', async t => {
+  for (const malformed of [false, true]) {
+    await t.test(malformed ? 'malformed allowance' : 'central limiter unavailable', async () => {
+      const fake = otpNetwork({ dayUnavailable: !malformed });
+      const network = call => {
+        const command = call.url === cacheUrl ? JSON.parse(call.body) : null;
+        if (malformed && command?.[3] === 'rate:otp-request-day:all') return json({ result: [1, 251, 86400] });
+        return fake.network(call);
+      };
+      const app = runtime({ network });
+      const response = await app.invoke('request-email-otp', otpRequest);
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), { error: 'Service temporarily unavailable' });
+      assert.equal(fake.messages.length, 0);
+      assert.equal([...fake.store.keys()].some(key => key.startsWith('otp:challenge:')), false);
+      assert.equal(app.sdkCalls.length, 0);
+    });
+  }
+});
+
+test('failed email attempts retain their daily reservation rather than allowing quota retries', async () => {
+  const fake = otpNetwork({ providerStatus: 403, dayUsed: 249 });
+  const app = runtime(fake);
+  assert.equal((await app.invoke('request-email-otp', { ...otpRequest, email: 'failed@example.test' })).status, 503);
+  assert.equal((await app.invoke('request-email-otp', { ...otpRequest, email: 'other@example.test' })).status, 429);
+  assert.equal(fake.messages.length, 1);
+  assert.equal(fake.commands.filter(command => command[3] === 'rate:otp-request-day:all').length, 2);
+  assert.equal([...fake.store.keys()].some(key => key.startsWith('otp:challenge:')), false);
+});
+
+test('concurrent OTP callers respect one remaining central daily-budget admission', async () => {
+  // This stand-in models central decisions; it does not execute or certify Redis Lua.
+  const fake = otpNetwork({ dayUsed: 249 });
+  const app = runtime(fake);
+  const responses = await Promise.all([
+    app.invoke('request-email-otp', { ...otpRequest, email: 'concurrent-one@example.test' }),
+    app.invoke('request-email-otp', { ...otpRequest, email: 'concurrent-two@example.test' }),
+  ]);
+  assert.deepEqual(responses.map(response => response.status).sort(), [202, 429]);
+  assert.equal(fake.messages.length, 1);
+  assert.equal([...fake.store.keys()].filter(key => key.startsWith('otp:challenge:')).length, 1);
+  assert.equal(fake.commands.filter(command => command[3] === 'rate:otp-request-day:all').length, 2);
+});
+
+test('provider rejection revokes the challenge and returns the bounded delivery error', async () => {
+  const fake = otpNetwork({ providerStatus: 403 });
+  const response = await runtime(fake).invoke('request-email-otp', otpRequest);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: 'Verification email could not be sent' });
+  assert.ok(fake.commands.some(command => command[0] === 'DEL'));
+  assert.equal([...fake.store.keys()].some(key => key.startsWith('otp:challenge:')), false);
+});
+
+test('provider plus cleanup failure stays closed with a generic error rather than issuing a challenge', async () => {
+  const fake = otpNetwork({ providerStatus: 503, cleanupFailure: true });
+  const response = await runtime(fake).invoke('request-email-otp', otpRequest);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: 'Service temporarily unavailable' });
+});
+
+test('a challenge must be acknowledged by the cache before OTP delivery', async () => {
+  const fake = otpNetwork();
+  const app = runtime({ ...fake, network: call => {
+    if (call.url === cacheUrl) {
+      const [operation, key] = JSON.parse(call.body);
+      if (operation === 'SET' && key.startsWith('otp:challenge:')) return json({ result: null });
+    }
+    return fake.network(call);
+  } });
+  const response = await app.invoke('request-email-otp', otpRequest);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: 'Service temporarily unavailable' });
+  assert.equal(fake.messages.length, 0);
+});
+
+test('incomplete cached challenge metadata cannot issue a session', async () => {
+  const fake = otpNetwork();
+  const app = runtime({ ...fake, network: call => {
+    if (call.url === cacheUrl) {
+      const [operation, , keyCount] = JSON.parse(call.body);
+      if (operation === 'EVAL' && keyCount === 2) return json({ result: ['verified', '{}'] });
+    }
+    return fake.network(call);
+  } });
+  const requested = await (await app.invoke('request-email-otp', otpRequest)).json();
+  const response = await app.invoke('verify-email-otp', {
+    email, challengeId: requested.challengeId, otp: fake.messages[0].subject.slice(0, 6),
+  });
+  assert.equal(response.status, 503);
+  assert.equal(app.sdkCalls.length, 0);
+});
+
+test('invalid, expired and locked OTPs cannot create an account or issue a session', async () => {
+  const fake = otpNetwork();
+  const app = runtime(fake);
+  assert.equal((await app.invoke('verify-email-otp', { email, otp: '123', challengeId: 'bad' })).status, 400);
+  assert.equal(fake.commands.length, 0);
+  const requested = await (await app.invoke('request-email-otp', otpRequest)).json();
+  const correctOtp = fake.messages[0].subject.slice(0, 6);
+  const wrongOtp = correctOtp === '000000' ? '111111' : '000000';
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    const response = await app.invoke('verify-email-otp', { email, challengeId: requested.challengeId, otp: wrongOtp });
+    assert.equal(response.status, attempt === 5 ? 429 : 400);
+  }
+  assert.equal((await app.invoke('verify-email-otp', { email, challengeId: requested.challengeId, otp: correctOtp })).status, 400);
+  assert.equal(app.sdkCalls.length, 0);
+});
+
+test('a verified signup can issue one synthetic session reference; replay never repeats account operations', async () => {
+  const fake = otpNetwork();
+  const operations = [];
+  const app = runtime({ ...fake, sdk: () => ({ auth: { admin: {
+    createUser: async payload => { operations.push(['create', payload]); return { error: null }; },
+    generateLink: async payload => { operations.push(['link', payload]); return { data: { properties: { hashed_token: 'synthetic-session-reference' } }, error: null }; },
+  } } }) });
+  const challenge = await (await app.invoke('request-email-otp', { ...otpRequest, intent: 'create', username: 'learner', displayName: 'Learner' })).json();
+  const answer = { email, challengeId: challenge.challengeId, otp: fake.messages[0].subject.slice(0, 6) };
+  const results = await Promise.all([app.invoke('verify-email-otp', answer), app.invoke('verify-email-otp', answer)]);
+  assert.deepEqual(results.map(result => result.status).sort(), [200, 400]);
+  const response = results.find(result => result.status === 200);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { tokenHash: 'synthetic-session-reference', type: 'magiclink' });
+  assert.deepEqual(operations.map(([name]) => name), ['create', 'link']);
+  assert.equal(operations[0][1].email_confirm, true);
+  assert.equal(operations[0][1].user_metadata.account_role, 'student');
+  assert.equal((await app.invoke('verify-email-otp', answer)).status, 400);
+  assert.equal(operations.length, 2);
+  assert.equal(app.sdkCalls.length, 1);
+});
+
+test('device registration rechecks Auth user and normalizes the RPC result without returning server credentials', async () => {
+  const app = runtime({ network: accountNetwork({ onward: call => {
+    assert.equal(call.url, `${serviceUrl}/rest/v1/rpc/register_current_device`);
+    assert.deepEqual(JSON.parse(call.body), { p_user_id: userId, p_device_hash: 'a'.repeat(64), p_device_label: 'Browser workspace' });
+    return json([{ allowed: true, active_devices: 1, allowed_devices: 1, new_registration: false }]);
+  } }) });
+  const response = await app.invoke('register-device', { deviceHash: 'A'.repeat(64), deviceLabel: ' Browser workspace ' }, { authorization: `Bearer ${token()}` });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body, { allowed: true, activeDevices: 1, allowedDevices: 1, newRegistration: false });
+  assert.equal(app.calls.length, 4); // fresh Auth/profile, limiter and registration
+  assert.equal(JSON.stringify(body).includes(syntheticEnvironment.SUPABASE_SERVICE_ROLE_KEY), false);
+});
+
+test('device registration does not call the service-role RPC after Auth rejection', async () => {
+  const app = runtime({ network: call => call.url === cacheUrl ? json({ result: [1, 1, 60] }) : json({ error: 'rejected' }, 401) });
+  const response = await app.invoke('register-device', { deviceHash: 'a'.repeat(64), deviceLabel: 'Browser' }, { authorization: `Bearer ${token()}` });
+  assert.equal(response.status, 401);
+  assert.equal(app.calls.some(call => call.url.includes('/rpc/')), false);
+});
+
+test('device verification accommodates normal tabs but exhausts a bounded per-user central budget before RPC', async () => {
+  let used = 0;
+  let registrations = 0;
+  const normal = accountNetwork({ onward: call => {
+    assert.equal(new URL(call.url).pathname, '/rest/v1/rpc/register_current_device');
+    registrations++;
+    return json([{ allowed: true, active_devices: 1, allowed_devices: 1, new_registration: false }]);
+  } });
+  const app = runtime({ network: call => {
+    if (call.url !== cacheUrl) return normal(call);
+    const command = JSON.parse(call.body);
+    const [operation, , keyCount, key, cost, limit, window] = command;
+    assert.equal(operation, 'EVAL');
+    assert.equal(keyCount, 1);
+    assert.equal(key, `rate:register-device:${userId}`);
+    assert.equal(window, 600);
+    if (used + cost > limit) return json({ result: [0, used, 71] });
+    used += cost;
+    return json({ result: [1, used, 71] });
+  } });
+  const verify = () => app.invoke('register-device', { deviceHash }, { authorization: `Bearer ${token()}` });
+  // Two tabs' initial/focus/timer/renewal checks fit without a seat increase.
+  for (let check = 0; check < 20; check++) {
+    const response = await verify();
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).newRegistration, false);
+  }
+  assert.equal(registrations, 20);
+  for (let check = 20; check < 30; check++) assert.equal((await verify()).status, 200);
+  const rejected = await verify();
+  assert.equal(rejected.status, 429);
+  assert.equal(rejected.headers.get('Retry-After'), '71');
+  assert.equal(rejected.headers.get('X-RateLimit-Limit'), '30');
+  assert.equal(rejected.headers.get('X-RateLimit-Remaining'), '0');
+  assert.equal(registrations, 30);
+  assert.deepEqual(await rejected.json(), { error: 'Too many requests. Try again later.' });
+});
+
+test('device verification fails closed before registration when its central limiter is unavailable', async () => {
+  const normal = accountNetwork();
+  const app = runtime({ network: call => call.url === cacheUrl ? json({ error: 'Synthetic cache outage' }, 503) : normal(call) });
+  const response = await app.invoke('register-device', { deviceHash }, { authorization: `Bearer ${token()}` });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: 'Service temporarily unavailable' });
+  assert.equal(app.calls.some(call => call.url.includes('/rpc/')), false);
+});
+
+test('account recovery reads the current profile instead of stale paid JWT claims', async () => {
+  const app = runtime({ network: accountNetwork({ profile: currentProfile({ account_status: 'expired', trial_ends_at: '2020-01-01T00:00:00Z' }) }) });
+  const response = await app.invoke('account-me', {}, { authorization: `Bearer ${token({ account_status: 'active', plan_tier: 'pro' })}` });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    userId, email, username: 'learner', displayName: 'Learner', accountRole: 'student',
+    accountStatus: 'expired', planTier: 'pro', trialEndsAt: '2020-01-01T00:00:00Z', deviceLimit: 1,
+  });
+  assert.equal(app.calls.length, 3); // Auth/profile plus identity rate limit
+  assert.equal(app.calls.some(call => call.url.includes('/rpc/')), false);
+});
+
+test('all fresh-account handlers reject a different Auth identity before profile/provider access', async t => {
+  for (const name of ['account-me', 'register-device', 'translate-text']) {
+    await t.test(name, async () => {
+      const app = runtime({ network: () => json({ id: 'another-user', email }) });
+      assert.equal((await app.invoke(name, translationRequest, { authorization: `Bearer ${token()}` })).status, 401);
+      assert.deepEqual(app.calls.map(call => call.url), [`${serviceUrl}/auth/v1/user`]);
+    });
+  }
+});
+
+test('stale active claims cannot register or translate after current account access ends', async t => {
+  const ended = [
+    { account_status: 'expired' }, { account_status: 'suspended' },
+    { account_status: 'trialing', plan_tier: 'free', trial_ends_at: null },
+    { account_status: 'active', plan_tier: 'free', trial_ends_at: null },
+    { account_status: 'trialing', trial_ends_at: '2020-01-01T00:00:00Z' },
+    { account_status: 'active', plan_tier: 'pro', trial_ends_at: '2020-01-01T00:00:00Z' },
+  ];
+  for (const profile of ended) {
+    await t.test(JSON.stringify(profile), async () => {
+      for (const name of ['register-device', 'translate-text']) {
+        const app = runtime({ network: accountNetwork({ profile: currentProfile(profile) }) });
+        const response = await app.invoke(name, translationRequest, { authorization: `Bearer ${token({ account_status: 'active', plan_tier: 'pro' })}` });
+        assert.equal(response.status, 403);
+        assert.deepEqual(await response.json(), { error: 'Product access is unavailable for this account' });
+        assert.equal(app.calls.length, 2);
+      }
+    });
+  }
+});
+
+test('a licensed translation requires the matching current unrevoked installation', async t => {
+  const cases = [
+    { name: 'not registered', devices: [] },
+    { name: 'revoked', devices: [{ user_id: userId, device_hash: deviceHash, revoked_at: '2026-01-01T00:00:00Z' }] },
+    { name: 'different user', devices: [{ user_id: 'another-user', device_hash: deviceHash, revoked_at: null }] },
+    { name: 'different installation', devices: [{ user_id: userId, device_hash: 'b'.repeat(64), revoked_at: null }] },
+    { name: 'missing hash', devices: [], body: { ...translationRequest, deviceHash: undefined } },
+  ];
+  for (const fixture of cases) {
+    await t.test(fixture.name, async () => {
+      const app = runtime({ environment: { GOOGLE_CLOUD_TRANSLATE_KEY: 'synthetic-provider-only' }, network: accountNetwork(fixture) });
+      const response = await app.invoke('translate-text', fixture.body ?? translationRequest, { authorization: `Bearer ${token()}` });
+      assert.equal(response.status, 403);
+      assert.deepEqual(await response.json(), { error: 'This device is not authorized for product access' });
+      assert.equal(app.calls.some(call => call.url.startsWith('https://translation.googleapis.com')), false);
+      assert.equal(app.calls.some(call => call.url === cacheUrl), false);
+    });
+  }
+});
+
+test('unconfigured Google translation rejects missing and blank keys before device or provider operations', async t => {
+  for (const fixture of [
+    { name: 'unset', value: undefined },
+    { name: 'empty', value: '' },
+    { name: 'whitespace', value: ' \t\n ' },
+  ]) {
+    await t.test(fixture.name, async () => {
+      const app = runtime({ environment: { GOOGLE_CLOUD_TRANSLATE_KEY: fixture.value }, network: accountNetwork() });
+      const response = await app.invoke('translate-text', translationRequest, { authorization: `Bearer ${token()}` });
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), { error: 'Translation service is unavailable' });
+      assert.ok(app.calls.every(call => ['/auth/v1/user', '/rest/v1/profiles'].includes(new URL(call.url).pathname)));
+      assert.equal(app.sdkCalls.length, 0);
+    });
+  }
+});
+
+test('current dated trials and permanent paid access retain licensed translation', async t => {
+  for (const profile of [
+    { account_status: 'active', plan_tier: 'pro', trial_ends_at: null },
+    { account_status: 'active', plan_tier: 'institution', trial_ends_at: null },
+    { account_status: 'trialing', plan_tier: 'free', trial_ends_at: '2099-01-01T00:00:00Z' },
+    { account_status: 'active', plan_tier: 'pro', trial_ends_at: '2099-01-01T00:00:00Z' },
+  ]) {
+    await t.test(JSON.stringify(profile), async () => {
+      const app = runtime({ environment: { GOOGLE_CLOUD_TRANSLATE_KEY: ' \tsynthetic-provider-only\n ' }, network: accountNetwork({ profile: currentProfile(profile), onward: call => {
+        assert.equal(call.url, 'https://translation.googleapis.com/language/translate/v2');
+        assert.equal(call.headers['x-goog-api-key'], 'synthetic-provider-only');
+        assert.deepEqual(JSON.parse(call.body), { q: 'Hello', source: 'en', target: 'hi', format: 'text' });
+        assert.ok(call.signal instanceof AbortSignal);
+        return json({ data: { translations: [{ translatedText: 'नमस्ते &amp; स्वागत' }] } });
+      } }) });
+      const response = await app.invoke('translate-text', translationRequest, { authorization: `Bearer ${token()}` });
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { translatedText: 'नमस्ते & स्वागत', provider: 'google-cloud' });
+      assert.equal(app.calls.filter(call => call.url.startsWith('https://translation.googleapis.com')).length, 1);
+    });
+  }
+});
+
+const cloudflareAccountId = 'a'.repeat(32);
+const cloudflareUrl = `https://api.cloudflare.com/client/v4/accounts/${cloudflareAccountId}/ai/run/@cf/meta/m2m100-1.2b`;
+const cloudflareEnvironment = Object.freeze({
+  CLOUDFLARE_ACCOUNT_ID: cloudflareAccountId,
+  CLOUDFLARE_AI_API_TOKEN: 'synthetic-cloudflare-only',
+  GOOGLE_CLOUD_TRANSLATE_KEY: 'synthetic-unused-google',
+});
+const cloudflareRequest = { ...translationRequest, provider: 'cloudflare-ai' };
+
+test('Cloudflare translation is explicit and unknown providers never select a fallback', async t => {
+  for (const provider of [null, '', 'google', 'https://other.example.invalid', '@cf/meta/another-model', 1, {}]) {
+    await t.test(JSON.stringify(provider), async () => {
+      const app = runtime({ environment: cloudflareEnvironment, network: accountNetwork() });
+      const response = await app.invoke('translate-text', { ...translationRequest, provider }, { authorization: `Bearer ${token()}` });
+      assert.equal(response.status, 400);
+      assert.deepEqual(await response.json(), { error: 'Invalid translation request' });
+      assert.ok(app.calls.every(call => ['/auth/v1/user', '/rest/v1/profiles'].includes(new URL(call.url).pathname)));
+    });
+  }
+});
+
+test('Cloudflare translation requires a valid account ID and nonblank server token without Google fallback', async t => {
+  for (const fixture of [
+    { name: 'missing account', environment: { CLOUDFLARE_ACCOUNT_ID: undefined } },
+    { name: 'blank account', environment: { CLOUDFLARE_ACCOUNT_ID: ' \t ' } },
+    { name: 'short account', environment: { CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(31) } },
+    { name: 'nonhex account', environment: { CLOUDFLARE_ACCOUNT_ID: 'g'.repeat(32) } },
+    { name: 'path account', environment: { CLOUDFLARE_ACCOUNT_ID: '../another-account' } },
+    { name: 'missing token', environment: { CLOUDFLARE_AI_API_TOKEN: undefined } },
+    { name: 'empty token', environment: { CLOUDFLARE_AI_API_TOKEN: '' } },
+    { name: 'blank token', environment: { CLOUDFLARE_AI_API_TOKEN: ' \t\n ' } },
+  ]) {
+    await t.test(fixture.name, async () => {
+      const app = runtime({ environment: { ...cloudflareEnvironment, ...fixture.environment }, network: accountNetwork() });
+      const response = await app.invoke('translate-text', cloudflareRequest, { authorization: `Bearer ${token()}` });
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), { error: 'Translation service is unavailable' });
+      assert.ok(app.calls.every(call => ['/auth/v1/user', '/rest/v1/profiles'].includes(new URL(call.url).pathname)));
+    });
+  }
+});
+
+test('Cloudflare translation retains fresh identity, expiry and device authorization before inference', async t => {
+  const unauthorized = runtime({ environment: cloudflareEnvironment });
+  for (const authorization of [undefined, 'Bearer invalid', `Bearer ${token({ exp: 1 })}`]) {
+    assert.equal((await unauthorized.invoke('translate-text', cloudflareRequest, { authorization })).status, 401);
+  }
+  assert.equal(unauthorized.calls.length, 0);
+  for (const fixture of [
+    { name: 'expired account', profile: currentProfile({ account_status: 'expired' }) },
+    { name: 'ended trial', profile: currentProfile({ account_status: 'trialing', plan_tier: 'free', trial_ends_at: '2020-01-01T00:00:00Z' }) },
+    { name: 'unregistered device', devices: [] },
+    { name: 'revoked device', devices: [{ user_id: userId, device_hash: deviceHash, revoked_at: '2026-01-01T00:00:00Z' }] },
+    { name: 'device count exceeds allowance', deviceCount: 2 },
+  ]) {
+    await t.test(fixture.name, async () => {
+      const app = runtime({ environment: cloudflareEnvironment, network: accountNetwork(fixture) });
+      assert.equal((await app.invoke('translate-text', cloudflareRequest, { authorization: `Bearer ${token()}` })).status, 403);
+      assert.equal(app.calls.some(call => call.url === cacheUrl || /api\.cloudflare\.com|translation\.googleapis\.com/.test(call.url)), false);
+    });
+  }
+});
+
+test('Cloudflare inference shares the existing per-user request and daily character limits', async t => {
+  for (const deniedCall of [1, 2]) {
+    await t.test(deniedCall === 1 ? 'minute limit' : 'daily character limit', async () => {
+      const account = accountNetwork();
+      let limitCalls = 0;
+      const app = runtime({ environment: cloudflareEnvironment, network: call => {
+        if (call.url !== cacheUrl) return account(call);
+        limitCalls++;
+        const command = JSON.parse(call.body);
+        return json({ result: limitCalls === deniedCall ? [0, 20, 17] : [1, Number(command[4]), 60] });
+      } });
+      const response = await app.invoke('translate-text', cloudflareRequest, { authorization: `Bearer ${token()}` });
+      assert.equal(response.status, 429);
+      assert.equal(response.headers.get('Retry-After'), '17');
+      assert.equal(limitCalls, deniedCall);
+      assert.equal(app.calls.some(call => /api\.cloudflare\.com|translation\.googleapis\.com/.test(call.url)), false);
+    });
+  }
+});
+
+test('Cloudflare translation uses only the fixed model, trimmed secret and allowed ISO language codes', async t => {
+  for (const [source, target] of [['en', 'hi'], ['hi', 'en'], ['en', 'mr'], ['en', 'pa'], ['en', 'bn'], ['en', 'gu']]) {
+    await t.test(`${source} to ${target}`, async () => {
+      const app = runtime({ environment: { ...cloudflareEnvironment, GOOGLE_CLOUD_TRANSLATE_KEY: undefined, CLOUDFLARE_ACCOUNT_ID: ` \n${cloudflareAccountId}\t `,
+        CLOUDFLARE_AI_API_TOKEN: ' \tsynthetic-cloudflare-only\n ' }, network: accountNetwork({ onward: call => {
+        assert.equal(call.url, cloudflareUrl);
+        assert.equal(call.method, 'POST');
+        assert.equal(call.headers.Authorization, 'Bearer synthetic-cloudflare-only');
+        assert.equal(call.headers['Content-Type'], 'application/json');
+        assert.ok(call.signal instanceof AbortSignal);
+        assert.deepEqual(JSON.parse(call.body), { text: 'Hello', source_lang: source, target_lang: target });
+        return json({ success: true, result: { translated_text: 'नमस्ते' } });
+      } }) });
+      const response = await app.invoke('translate-text', { ...cloudflareRequest, sourceLanguage: source, targetLanguage: target,
+        url: 'https://other.example.invalid', model: '@cf/another-paid-model' }, { authorization: `Bearer ${token()}` });
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { translatedText: 'नमस्ते', provider: 'cloudflare-ai' });
+      assert.equal(app.calls.filter(call => /api\.cloudflare\.com|translation\.googleapis\.com/.test(call.url)).length, 1);
+    });
+  }
+});
+
+test('Cloudflare failures, malformed envelopes and exhausted quota expose no provider detail or paid fallback', async t => {
+  for (const fixture of [
+    { name: 'false success', body: { success: false, result: { translated_text: 'not accepted' }, errors: ['private-detail'] } },
+    { name: 'missing success', body: { result: { translated_text: 'not accepted' } } },
+    { name: 'nonboolean success', body: { success: 'true', result: { translated_text: 'not accepted' } } },
+    { name: 'null envelope', body: null },
+    { name: 'array envelope', body: [] },
+    { name: 'missing text', body: { success: true, result: {} } },
+    { name: 'blank text', body: { success: true, result: { translated_text: ' \t ' } } },
+    { name: 'nonstring text', body: { success: true, result: { translated_text: 42 } } },
+    { name: 'invalid JSON', raw: 'private-provider-detail' },
+    { name: 'provider forbidden', status: 403, body: { errors: ['private-provider-detail'] } },
+    { name: 'provider failure', status: 500, body: { errors: ['private-provider-detail'] } },
+    { name: 'quota exhausted', status: 429, body: { errors: ['private-provider-detail'] }, expected: 429 },
+    { name: 'transport timeout', outage: true, expected: 503 },
+  ]) {
+    await t.test(fixture.name, async () => {
+      const app = runtime({ environment: cloudflareEnvironment, network: accountNetwork({ onward: call => {
+        assert.equal(call.url, cloudflareUrl);
+        if (fixture.outage) throw new Error('private-provider-detail');
+        return fixture.raw ? new Response(fixture.raw) : json(fixture.body, fixture.status ?? 200);
+      } }) });
+      const response = await app.invoke('translate-text', cloudflareRequest, { authorization: `Bearer ${token()}` });
+      assert.equal(response.status, fixture.expected ?? 502);
+      const body = await response.text();
+      assert.equal(body.includes('private-provider-detail'), false);
+      assert.equal(body.includes('synthetic-cloudflare-only'), false);
+      assert.equal(body.includes(cloudflareAccountId), false);
+      assert.equal(response.headers.get('Retry-After'), null);
+      assert.equal(app.calls.filter(call => /api\.cloudflare\.com|translation\.googleapis\.com/.test(call.url)).length, 1);
+    });
+  }
+});
+
+test('a current device allowance reduction denies translation until seats are reconciled', async () => {
+  const profile = currentProfile({ device_limit: 2 });
+  let activeDevices = 2;
+  let providerCalls = 0;
+  const app = runtime({
+    environment: { GOOGLE_CLOUD_TRANSLATE_KEY: 'synthetic-provider-only' },
+    network: accountNetwork({ profile, deviceCount: () => activeDevices, onward: call => {
+      assert.equal(new URL(call.url).origin, 'https://translation.googleapis.com');
+      providerCalls++;
+      return json({ data: { translations: [{ translatedText: 'नमस्ते' }] } });
+    } }),
+  });
+  const invoke = () => app.invoke('translate-text', translationRequest, { authorization: `Bearer ${token()}` });
+  assert.equal((await invoke()).status, 200);
+  profile.device_limit = 1;
+  const readsBeforeDenial = app.calls.filter(call => new URL(call.url).pathname === '/rest/v1/registered_devices' && call.method !== 'HEAD').length;
+  const denied = await invoke();
+  assert.equal(denied.status, 403);
+  assert.deepEqual(await denied.json(), { error: 'This device is not authorized for product access' });
+  assert.equal(providerCalls, 1);
+  assert.equal(app.calls.filter(call => new URL(call.url).pathname === '/rest/v1/registered_devices' && call.method !== 'HEAD').length, readsBeforeDenial);
+  profile.device_limit = 2;
+  assert.equal((await invoke()).status, 200);
+  profile.device_limit = 1;
+  activeDevices = 1; // The server's exact count excludes the explicitly revoked excess seat.
+  assert.equal((await invoke()).status, 200);
+  assert.equal(providerCalls, 3);
+});
+
+test('unavailable or malformed exact device counts never reach the licensed provider', async () => {
+  for (const countHeader of [null, '0-0/*', '0-0/not-a-count', '0-0/-1', '0-0/9007199254740992']) {
+    const app = runtime({
+      environment: { GOOGLE_CLOUD_TRANSLATE_KEY: 'synthetic-provider-only' },
+      network: accountNetwork({ countHeader }),
+    });
+    const response = await app.invoke('translate-text', translationRequest, { authorization: `Bearer ${token()}` });
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: 'Device licensing is unavailable' });
+    assert.equal(app.calls.some(call => call.url.startsWith('https://translation.googleapis.com')), false);
+    assert.equal(app.calls.some(call => call.url === cacheUrl), false);
+  }
+});
+
+test('malformed current profile data cannot grant access or reach a provider', async () => {
+  for (const profile of [
+    { user_id: 'another-user' }, { account_status: ['active'] }, { plan_tier: ['pro'] },
+    { trial_ends_at: 'not-a-date' }, { device_limit: '1' }, { device_limit: 0 },
+  ]) {
+    const app = runtime({ network: accountNetwork({ profile: currentProfile(profile) }) });
+    const response = await app.invoke('register-device', { deviceHash }, { authorization: `Bearer ${token()}` });
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: 'Account service is unavailable' });
+    assert.equal(app.calls.some(call => call.url.includes('/rpc/')), false);
+  }
+});
+
+test('device RPC denial is preserved, and malformed results never become an authorization', async () => {
+  const decisions = [
+    { allowed: false, active_devices: 0, allowed_devices: 1, new_registration: false },
+    { allowed: 'false', active_devices: 1, allowed_devices: 1, new_registration: false },
+    { allowed: true, active_devices: '1', allowed_devices: 1, new_registration: false },
+    { allowed: true, active_devices: -1, allowed_devices: 1, new_registration: true },
+  ];
+  for (const decision of decisions) {
+    const app = runtime({ network: accountNetwork({ onward: call => {
+      assert.equal(new URL(call.url).pathname, '/rest/v1/rpc/register_current_device');
+      return json([decision]);
+    } }) });
+    const response = await app.invoke('register-device', { deviceHash }, { authorization: `Bearer ${token()}` });
+    if (decision.allowed === false) {
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { allowed: false, activeDevices: 0, allowedDevices: 1, newRegistration: false });
+    } else {
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), { error: 'Device licence could not be verified' });
+    }
+  }
+});
+
+test('Auth, profile and device transport deadlines fail closed before translation', async t => {
+  for (const stalled of ['/auth/v1/user', '/rest/v1/profiles', '/rest/v1/registered_devices']) {
+    await t.test(stalled, async () => {
+      let stalledSignal;
+      const probe = deadlineProbe();
+      const normal = accountNetwork();
+      const app = runtime({
+        environment: { GOOGLE_CLOUD_TRANSLATE_KEY: 'synthetic-provider-only' },
+        abortSignal: probe.abortSignal,
+        network: call => {
+          if (new URL(call.url).pathname !== stalled) return normal(call);
+          stalledSignal = call.signal;
+          return probe.stall(call, 10_000);
+        },
+      });
+      const response = await app.invoke('translate-text', translationRequest, { authorization: `Bearer ${token()}` });
+      assert.equal(response.status, 503);
+      assert.ok(stalledSignal instanceof AbortSignal);
+      assert.equal(stalledSignal.aborted, true);
+      assert.equal(app.calls.some(call => call.url.startsWith('https://translation.googleapis.com')), false);
+    });
+  }
+});
+
+test('device RPC and translation provider outages report bounded service failures', async () => {
+  for (const name of ['register-device', 'translate-text']) {
+    const app = runtime({ environment: { GOOGLE_CLOUD_TRANSLATE_KEY: 'synthetic-provider-only' }, network: accountNetwork({ onward: () => {
+      throw new Error('Synthetic internal transport detail');
+    } }) });
+    const response = await app.invoke(name, name === 'translate-text' ? translationRequest : { deviceHash }, { authorization: `Bearer ${token()}` });
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: name === 'translate-text' ? 'Translation service is unavailable' : 'Device licensing is unavailable' });
+  }
+});
+
+test('payment order lookup is scoped to the freshly authenticated user', async () => {
+  const app = runtime({ network: call => {
+    if (call.url === `${serviceUrl}/auth/v1/user`) return json({ id: userId, email });
+    if (call.url === cacheUrl) return json({ result: [1, 1, 60] });
+    const url = new URL(call.url);
+    assert.equal(url.pathname, '/rest/v1/payment_orders');
+    assert.equal(url.searchParams.get('id'), `eq.${orderId}`);
+    assert.equal(url.searchParams.get('user_id'), `eq.${userId}`);
+    return json([]);
+  } });
+  const response = await app.invoke('payment-status', { orderId }, { authorization: `Bearer ${token()}` });
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: 'Payment order not found' });
+});
+
+test('billing rejects a mismatched Auth identity before accessing privileged order records', async () => {
+  for (const name of ['payment-status', 'create-payment-link']) {
+    const app = runtime({ network: () => json({ id: 'another-user', email }) });
+    const response = await app.invoke(name, { orderId, planCode: 'exam-30' }, { authorization: `Bearer ${token()}` });
+    assert.equal(response.status, 401);
+    assert.deepEqual(app.calls.map(call => call.url), [`${serviceUrl}/auth/v1/user`]);
+  }
+});
+
+test('the server controls hosted checkout amount and never accepts a client price override', async () => {
+  const app = runtime({ network: call => {
+    if (call.url === `${serviceUrl}/auth/v1/user`) return json({ id: userId, email });
+    if (call.url === cacheUrl) return json({ result: [1, 1, 60] });
+    if (call.url === `${serviceUrl}/rest/v1/payment_orders`) {
+      const body = JSON.parse(call.body);
+      assert.equal(body.amount_paise, 14_900);
+      assert.equal(body.duration_days, 30);
+      return json([{ id: orderId }], 201);
+    }
+    if (call.url === 'https://api.razorpay.com/v1/payment_links/') {
+      const body = JSON.parse(call.body);
+      assert.equal(body.amount, 14_900);
+      assert.equal(body.currency, 'INR');
+      assert.equal(body.notify.email, false);
+      return json({ id: 'synthetic-link', short_url: 'https://checkout.example.invalid/synthetic' }, 201);
+    }
+    assert.ok(call.url.startsWith(`${serviceUrl}/rest/v1/payment_orders?`));
+    return new Response(null, { status: 204 });
+  } });
+  const response = await app.invoke('create-payment-link', { planCode: 'exam-30', amountPaise: 1, durationDays: 999 }, { authorization: `Bearer ${token()}` });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(Object.keys(body).sort(), ['checkoutUrl', 'expiresAt', 'orderId', 'status']);
+  assert.equal(body.status, 'link_created');
+});
+
+test('browser catalogue and server purchase plans retain the same individual IDs and INR prices', () => {
+  const payment = runtime().load('supabase/functions/_shared/payment.ts');
+  const source = readFileSync(new URL('../experiences/workstation/src/domain/billing/plan-catalog.ts', import.meta.url), 'utf8');
+  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const exports = {};
+  vm.runInNewContext(compiled, { exports }, { timeout: 1000 });
+  const individual = exports.DEVELOPMENT_PLAN_CATALOG.filter(plan => plan.id !== 'institution');
+  assert.deepEqual(plain(individual.map(plan => plan.id).sort()), Object.keys(payment.PURCHASE_PLANS).sort());
+  for (const plan of individual) {
+    assert.equal(plan.priceLabel, `₹${payment.PURCHASE_PLANS[plan.id].amountPaise / 100}`);
+    assert.equal(plan.name, payment.PURCHASE_PLANS[plan.id].name);
+  }
+  assert.equal(payment.isPurchasePlanId('__proto__'), false);
+  assert.deepEqual(plain(Object.values(payment.PURCHASE_PLANS).map(plan => plan.durationDays)), [30, 90, 365]);
+});
+
+test('webhook rejects missing, malformed and mismatched signatures before accessing the ledger', async () => {
+  const app = runtime();
+  const body = JSON.stringify({ event: 'payment_link.paid' });
+  for (const headers of [{}, { 'X-Razorpay-Signature': 'wrong' }, { 'X-Razorpay-Signature': '0'.repeat(64), 'X-Razorpay-Event-Id': 'synthetic-event' }]) {
+    assert.equal((await app.invoke('razorpay-webhook', body, { headers })).status, 401);
+  }
+  assert.equal(app.calls.length, 0);
+});
+
+test('a signed already-processed webhook returns duplicate without repeating entitlement activation', async () => {
+  const body = JSON.stringify({ event: 'payment_link.paid', payload: { payment_link: { entity: { id: 'synthetic-link', reference_id: 'synthetic-reference' } } } });
+  const signature = createHmac('sha256', syntheticEnvironment.RAZORPAY_WEBHOOK_SECRET).update(body).digest('hex');
+  const app = runtime({ network: async call => {
+    if (call.method === 'POST') {
+      assert.ok(call.url.includes('/payment_events?on_conflict='));
+      return json([]);
+    }
+    assert.ok(call.url.includes('/payment_events?select=payload_hash,processed_at&'));
+    const hash = Buffer.from(await webcrypto.subtle.digest('SHA-256', new TextEncoder().encode(body))).toString('hex');
+    return json([{ payload_hash: hash, processed_at: '2026-01-01T00:00:00Z' }]);
+  } });
+  const response = await app.invoke('razorpay-webhook', body, { headers: { 'X-Razorpay-Signature': signature, 'X-Razorpay-Event-Id': 'synthetic-event' } });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { received: true, duplicate: true });
+  assert.equal(app.calls.length, 2);
+  assert.equal(app.calls.some(call => call.url.includes('/activate_paid_plan')), false);
+});
+
+test('retired username endpoint remains a rate-limited compatibility tombstone', async () => {
+  const app = runtime(otpNetwork());
+  const response = await app.invoke('login-with-username', { username: 'learner', password: 'unused' });
+  assert.equal(response.status, 410);
+  assert.deepEqual(await response.json(), { error: 'Password login is disabled. Request an email code instead.' });
+  assert.equal(app.sdkCalls.length, 0);
+  assert.equal(app.calls.every(call => call.url === cacheUrl), true);
+});
+
+function streamedRequest(chunks, { headers = {}, onRead = () => {}, onCancel = () => {} } = {}) {
+  let index = 0;
+  return new Request('https://edge.example.invalid/streamed', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, duplex: 'half',
+    body: new ReadableStream({
+      pull(controller) {
+        onRead();
+        if (index === chunks.length) controller.close();
+        else controller.enqueue(chunks[index++]);
+      },
+      cancel: onCancel,
+    }, { highWaterMark: 0 }),
+  });
+}
+
+test('all JSON consumers reject malformed, null, array and scalar roots before business mutations', async t => {
+  for (const name of ['request-email-otp', 'verify-email-otp', 'register-device', 'translate-text', 'create-payment-link', 'payment-status']) {
+    await t.test(name, async () => {
+      const app = runtime({ environment: { GOOGLE_CLOUD_TRANSLATE_KEY: 'synthetic-provider-only' }, network: accountNetwork() });
+      for (const body of ['null', '[]', '12', '"scalar"', '{']) {
+        assert.equal((await app.invoke(name, body, { authorization: `Bearer ${token()}` })).status, 400);
+      }
+      assert.equal(app.sdkCalls.length, 0);
+      assert.equal(app.calls.some(call => /\/rpc\/|\/payment_orders|api\.brevo|api\.razorpay|translation\.googleapis/.test(call.url)), false);
+    });
+  }
+});
+
+test('control request limits count streamed UTF-8 bytes and ignore a lying small Content-Length', async () => {
+  const bytes = new TextEncoder().encode(JSON.stringify({ ...otpRequest, padding: 'न'.repeat(6000) }));
+  assert.ok(bytes.length > 16 * 1024);
+  for (const headers of [{}, { 'Content-Length': '1' }]) {
+    let reads = 0;
+    let cancelled = false;
+    const request = streamedRequest([bytes.slice(0, 9000), bytes.slice(9000), new Uint8Array(9000)], {
+      headers, onRead: () => reads++, onCancel: () => { cancelled = true; },
+    });
+    const app = runtime();
+    const response = await app.invokeRequest('request-email-otp', request);
+    assert.equal(response.status, 413);
+    assert.deepEqual(await response.json(), { error: 'Request body is too large' });
+    assert.equal(reads, 2);
+    assert.equal(cancelled, true);
+    assert.equal(app.calls.length, 0);
+  }
+});
+
+test('declared oversize bodies are rejected before reading and an exact-size valid body remains accepted', async () => {
+  let reads = 0;
+  const oversized = streamedRequest([], { headers: { 'Content-Length': String(16 * 1024 + 1) }, onRead: () => reads++ });
+  assert.equal((await runtime().invokeRequest('request-email-otp', oversized)).status, 413);
+  assert.equal(reads, 0);
+  const base = JSON.stringify({ ...otpRequest, padding: '' });
+  const body = JSON.stringify({ ...otpRequest, padding: 'x'.repeat(16 * 1024 - new TextEncoder().encode(base).length) });
+  assert.equal(new TextEncoder().encode(body).length, 16 * 1024);
+  const app = runtime(otpNetwork());
+  assert.equal((await app.invoke('request-email-otp', body)).status, 202);
+});
+
+test('translation accepts its 5000-character Unicode contract within the larger byte budget and rejects excess bytes', async () => {
+  const unicode = JSON.stringify(translationRequest).replace('Hello', '\\u0928'.repeat(5000));
+  assert.ok(new TextEncoder().encode(unicode).length > 16 * 1024);
+  let providers = 0;
+  const app = runtime({ environment: { GOOGLE_CLOUD_TRANSLATE_KEY: 'synthetic-provider-only' }, network: accountNetwork({ onward: call => {
+    assert.equal(JSON.parse(call.body).q.length, 5000);
+    providers++;
+    return json({ data: { translations: [{ translatedText: 'नमस्ते' }] } });
+  } }) });
+  assert.equal((await app.invoke('translate-text', unicode, { authorization: `Bearer ${token()}` })).status, 200);
+  const tooLarge = JSON.stringify({ ...translationRequest, padding: 'x'.repeat(64 * 1024) });
+  assert.equal((await app.invoke('translate-text', tooLarge, { authorization: `Bearer ${token()}` })).status, 413);
+  assert.equal(providers, 1);
+});
+
+test('webhook rejects invalid authentication headers before pulling any request bytes', async () => {
+  for (const headers of [{}, { 'X-Razorpay-Signature': 'bad' }, { 'X-Razorpay-Signature': '0'.repeat(64) }]) {
+    let reads = 0;
+    const request = streamedRequest([new Uint8Array(1024 * 1024 + 1)], { headers, onRead: () => reads++ });
+    const app = runtime();
+    assert.equal((await app.invokeRequest('razorpay-webhook', request)).status, 401);
+    assert.equal(reads, 0);
+    assert.equal(app.calls.length, 0);
+  }
+});
+
+test('webhook caps actual streamed bytes before HMAC/JSON or ledger operations', async () => {
+  const headers = { 'X-Razorpay-Signature': '0'.repeat(64), 'X-Razorpay-Event-Id': 'synthetic-large-event', 'Content-Length': '1' };
+  const request = streamedRequest([new Uint8Array(1024 * 1024), new Uint8Array(1)], { headers });
+  const app = runtime();
+  assert.equal((await app.invokeRequest('razorpay-webhook', request)).status, 413);
+  assert.equal(app.calls.length, 0);
+});
+
+test('webhook verifies exact raw Unicode/whitespace bytes split across UTF-8 boundaries', async () => {
+  const text = '  ' + JSON.stringify({ event: 'payment_link.paid', note: 'नमस्ते 😀', payload: { payment_link: { entity: { id: 'synthetic-link', reference_id: 'synthetic-reference' } } } }) + '\n';
+  const bytes = new TextEncoder().encode(text);
+  const signature = createHmac('sha256', syntheticEnvironment.RAZORPAY_WEBHOOK_SECRET).update(bytes).digest('hex');
+  const payloadHash = Buffer.from(await webcrypto.subtle.digest('SHA-256', bytes)).toString('hex');
+  const app = runtime({ network: call => {
+    if (call.method === 'POST') {
+      assert.equal(JSON.parse(call.body).payload_hash, payloadHash);
+      return json([]);
+    }
+    return json([{ payload_hash: payloadHash, processed_at: '2026-01-01T00:00:00Z' }]);
+  } });
+  const request = streamedRequest(Array.from(bytes, byte => new Uint8Array([byte])), {
+    headers: { 'X-Razorpay-Signature': signature, 'X-Razorpay-Event-Id': 'synthetic-unicode-event' },
+  });
+  const response = await app.invokeRequest('razorpay-webhook', request);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { received: true, duplicate: true });
+  assert.equal(app.calls.length, 2);
+});
+
+test('stalled and empty-chunk streams cannot hold a public OTP handler open beyond its body deadline', async t => {
+  await t.test('stalled transport', async () => {
+    let cancelled = false;
+    const request = new Request('https://edge.example.invalid/stalled', {
+      method: 'POST', duplex: 'half', body: new ReadableStream({ pull() {}, cancel() { cancelled = true; } }, { highWaterMark: 0 }),
+    });
+    const app = runtime({ abortSignal: { timeout: () => AbortSignal.timeout(1) } });
+    const keepAlive = setTimeout(() => {}, 100);
+    try {
+      assert.equal((await app.invokeRequest('request-email-otp', request)).status, 400);
+      assert.equal(cancelled, true);
+      assert.equal(app.calls.length, 0);
+    } finally { clearTimeout(keepAlive); }
+  });
+  await t.test('resolved empty chunks cannot starve the abort event', async () => {
+    let ticks = 0;
+    let reads = 0;
+    let cancelled = false;
+    const request = new Request('https://edge.example.invalid/empty-chunks', {
+      method: 'POST', duplex: 'half', body: new ReadableStream({
+        pull(controller) { reads++; controller.enqueue(new Uint8Array()); },
+        cancel() { cancelled = true; },
+      }, { highWaterMark: 0 }),
+    });
+    const app = runtime({ bodyClock: { now: () => ticks++ * 2500 } });
+    assert.equal((await app.invokeRequest('request-email-otp', request)).status, 400);
+    assert.equal(cancelled, true);
+    assert.ok(reads <= 2);
+    assert.equal(app.calls.length, 0);
+  });
+});
+
+test('malformed central limiter decisions never grant OTP sends or service-role registration', async t => {
+  const malformed = [null, {}, [1], [1, 0, 60], [1, 1, -1], [1, 1, 999999], [1, 'NaN', 60], ['true', 1, 60], [1, 999999, 60]];
+  for (const name of ['request-email-otp', 'register-device']) {
+    await t.test(name, async () => {
+      for (const result of malformed) {
+        const normal = accountNetwork();
+        const app = runtime({ network: call => call.url === cacheUrl ? json({ result }) : normal(call) });
+        const response = await app.invoke(name, name === 'request-email-otp' ? otpRequest : { deviceHash }, { authorization: `Bearer ${token()}` });
+        assert.equal(response.status, 503);
+        assert.deepEqual(await response.json(), { error: 'Service temporarily unavailable' });
+        assert.equal(app.calls.some(call => /api\.brevo|\/rpc\//.test(call.url)), false);
+        assert.equal(app.sdkCalls.length, 0);
+      }
+    });
+  }
+});
+
+test('integer-string central limiter results retain the existing Redis protocol compatibility', async () => {
+  const fake = otpNetwork();
+  const app = runtime({ network: call => {
+    if (call.url === cacheUrl) {
+      const command = JSON.parse(call.body);
+      if (command[0] === 'EVAL' && command[2] === 1) return json({ result: ['1', String(command[4]), '60'] });
+    }
+    return fake.network(call);
+  } });
+  assert.equal((await app.invoke('request-email-otp', otpRequest)).status, 202);
+  assert.equal(fake.messages.length, 1);
+});
+
+function deadlineProbe(onCall) {
+  const records = new Map();
+  const abortSignal = {
+    timeout(milliseconds) {
+      const controller = new AbortController();
+      records.set(controller.signal, { milliseconds, controller });
+      return controller.signal;
+    },
+    any: AbortSignal.any,
+  };
+  const stall = (call, milliseconds) => {
+    const deadline = records.get(call.signal);
+    assert.ok(deadline, 'the actual source must attach a deadline signal');
+    assert.equal(deadline.milliseconds, milliseconds);
+    onCall?.(call);
+    return new Promise((resolve, reject) => {
+      call.signal.addEventListener('abort', () => reject(new Error('Synthetic upstream deadline')), { once: true });
+      queueMicrotask(() => deadline.controller.abort());
+    });
+  };
+  return { records, abortSignal, stall };
+}
+
+test('OTP cache and sender deadline failures stay closed without issuing a challenge', async t => {
+  for (const stalled of ['central limiter', 'OTP cache', 'Brevo sender']) {
+    await t.test(stalled, async () => {
+      const fake = otpNetwork();
+      const probe = deadlineProbe();
+      const app = runtime({ abortSignal: probe.abortSignal, network: call => {
+        if (stalled === 'Brevo sender' && call.url === 'https://api.brevo.com/v3/smtp/email') return probe.stall(call, 20_000);
+        if (call.url === cacheUrl) {
+          const operation = JSON.parse(call.body)[0];
+          if ((stalled === 'central limiter' && operation === 'EVAL') || (stalled === 'OTP cache' && operation === 'SET')) return probe.stall(call, 10_000);
+        }
+        return fake.network(call);
+      } });
+      const response = await app.invoke('request-email-otp', otpRequest);
+      assert.equal(response.status, 503);
+      const body = await response.json();
+      assert.equal(Object.hasOwn(body, 'challengeId'), false);
+      assert.equal(JSON.stringify(body).includes('Synthetic'), false);
+      assert.equal(app.sdkCalls.length, 0);
+      if (stalled === 'Brevo sender') {
+        assert.ok(fake.commands.some(command => command[0] === 'DEL'));
+        assert.equal([...fake.store.keys()].some(key => key.startsWith('otp:challenge:')), false);
+      } else assert.equal(fake.messages.length, 0);
+    });
+  }
+});
+
+test('billing and webhook transport deadlines return only safe failures without activation', async t => {
+  const webhookText = JSON.stringify({ event: 'payment_link.paid', payload: { payment_link: { entity: { id: 'synthetic-link', reference_id: 'synthetic-reference' } } } });
+  const signature = createHmac('sha256', syntheticEnvironment.RAZORPAY_WEBHOOK_SECRET).update(webhookText).digest('hex');
+  for (const fixture of [
+    { name: 'payment-status', path: '/auth/v1/user', expected: 503, milliseconds: 10_000 },
+    { name: 'payment-status', path: '/rest/v1/payment_orders', expected: 500, milliseconds: 10_000 },
+    { name: 'create-payment-link', path: '/v1/payment_links/', expected: 503, milliseconds: 20_000 },
+    { name: 'razorpay-webhook', path: '/rest/v1/payment_events', expected: 500, milliseconds: 10_000 },
+  ]) {
+    await t.test(`${fixture.name}:${fixture.path}`, async () => {
+      const probe = deadlineProbe();
+      const app = runtime({ abortSignal: probe.abortSignal, network: call => {
+        const pathname = new URL(call.url).pathname;
+        if (pathname === fixture.path) return probe.stall(call, fixture.milliseconds);
+        if (pathname === '/auth/v1/user') return json({ id: userId, email });
+        if (call.url === cacheUrl) return json({ result: [1, 1, 60] });
+        if (pathname === '/rest/v1/payment_orders' && call.method === 'POST') return json([{ id: orderId }], 201);
+        if (pathname === '/rest/v1/payment_orders' && call.method === 'PATCH') return new Response(null, { status: 204 });
+        assert.fail('unexpected network operation');
+      } });
+      const response = await app.invoke(fixture.name, fixture.name === 'razorpay-webhook' ? webhookText : { orderId, planCode: 'exam-30' }, {
+        authorization: `Bearer ${token()}`,
+        headers: { 'X-Razorpay-Signature': signature, 'X-Razorpay-Event-Id': 'synthetic-deadline-event' },
+      });
+      assert.equal(response.status, fixture.expected);
+      assert.equal(JSON.stringify(await response.json()).includes('Synthetic'), false);
+      assert.equal(app.calls.some(call => call.url.includes('/activate_paid_plan')), false);
+    });
+  }
+});
+
+test('OTP admin SDK requests use a bounded fetch and preserve a supplied abort signal', async () => {
+  const fake = otpNetwork();
+  const probe = deadlineProbe();
+  let sdkSignal;
+  const app = runtime({ abortSignal: probe.abortSignal, network: call => {
+    if (call.url === 'https://sdk.example.invalid/probe') {
+      sdkSignal = call.signal;
+      return new Promise((resolve, reject) => {
+        call.signal.addEventListener('abort', () => reject(new Error('Synthetic SDK cancellation')), { once: true });
+      });
+    }
+    return fake.network(call);
+  }, sdk: () => ({ auth: { admin: {
+    createUser: async () => ({ error: null }),
+    generateLink: async () => ({ data: { properties: { hashed_token: 'synthetic-session-reference' } }, error: null }),
+  } } }) });
+  const requested = await (await app.invoke('request-email-otp', { ...otpRequest, intent: 'create', username: 'learner' })).json();
+  assert.equal((await app.invoke('verify-email-otp', { email, challengeId: requested.challengeId, otp: fake.messages[0].subject.slice(0, 6) })).status, 200);
+  const sdkFetch = app.sdkCalls[0][2].global.fetch;
+  const external = new AbortController();
+  const pending = sdkFetch('https://sdk.example.invalid/probe', { signal: external.signal });
+  assert.ok(sdkSignal instanceof AbortSignal);
+  external.abort(new Error('Synthetic caller cancellation'));
+  await assert.rejects(pending, /Synthetic SDK cancellation/);
+  assert.equal(sdkSignal.reason, external.signal.reason);
+  const deadlinePending = sdkFetch('https://sdk.example.invalid/probe');
+  const sdkDeadline = probe.records.get(sdkSignal);
+  assert.equal(sdkDeadline.milliseconds, 10_000);
+  sdkDeadline.controller.abort();
+  await assert.rejects(deadlinePending, /Synthetic SDK cancellation/);
+});
+
+const emailHealthSecret = 'synthetic-maintenance-header-' + 'not-real'.repeat(6);
+const emailHealthHeaders = { 'x-email-health-secret': emailHealthSecret };
+const emailHealthProvider = 'https://api.brevo.com/v3/account';
+const emailHealthRecorder = `${serviceUrl}/rest/v1/rpc/record_email_provider_health`;
+
+function emailHealthFixture({ providerStatus = 200, recordStatus = 204, limiterResult = [1, 1, 3600],
+  environment = {}, intercept, abortSignal = AbortSignal, createHttpClient } = {}) {
+  const records = [];
+  let providerBodyReads = 0;
+  let providerBodyCancellations = 0;
+  const app = runtime({ environment: { EMAIL_HEALTH_SECRET: emailHealthSecret, ...environment }, abortSignal, createHttpClient, network: async call => {
+    const intercepted = intercept?.(call);
+    if (intercepted !== undefined) return intercepted;
+    if (call.url === cacheUrl) {
+      const command = JSON.parse(call.body);
+      assert.equal(command[0], 'EVAL');
+      assert.deepEqual(command.slice(2), [1, 'rate:email-health:backend-maintenance', 1, 6, 3600]);
+      return json({ result: limiterResult });
+    }
+    if (call.url === emailHealthProvider) {
+      assert.equal(call.method, 'GET');
+      assert.equal(call.redirect, 'error');
+      assert.equal(call.headers['api-key'], 'synthetic-provider-token');
+      assert.equal(call.headers.Accept, 'application/json');
+      assert.equal(call.body, undefined);
+      return {
+        status: providerStatus,
+        json() { providerBodyReads++; throw new Error('Must not inspect synthetic-private-account-data'); },
+        text() { providerBodyReads++; throw new Error('Must not inspect synthetic-private-tracker-secret'); },
+        body: { cancel() { providerBodyCancellations++; return new Promise(() => undefined); } },
+      };
+    }
+    if (call.url === emailHealthRecorder) {
+      assert.equal(call.method, 'POST');
+      assert.equal(call.redirect, 'error');
+      assert.equal(call.headers.apikey, syntheticEnvironment.SUPABASE_SERVICE_ROLE_KEY);
+      assert.equal(call.headers.Authorization, `Bearer ${syntheticEnvironment.SUPABASE_SERVICE_ROLE_KEY}`);
+      const record = JSON.parse(call.body);
+      assert.deepEqual(Object.keys(record).sort(), ['p_http_status', 'p_status']);
+      records.push(record);
+      return recordStatus === 204 ? new Response(null, { status: 204 }) : json({ error: 'synthetic-private-database-detail' }, recordStatus);
+    }
+    assert.fail('email health must use only the intercepted limiter, account probe and status RPC');
+  } });
+  return { app, records, bodyReads: () => providerBodyReads, bodyCancellations: () => providerBodyCancellations };
+}
+
+test('private email health does not accept methods, browser preflight or bearer-only authentication', async t => {
+  for (const method of ['GET', 'OPTIONS', 'DELETE']) {
+    await t.test(method, async () => {
+      const fixture = emailHealthFixture();
+      const response = await fixture.app.invoke('email-health', {}, { method, headers: emailHealthHeaders });
+      assert.equal(response.status, 405);
+      assert.equal(response.headers.has('Access-Control-Allow-Origin'), false);
+      assert.equal(response.headers.has('Access-Control-Allow-Headers'), false);
+      assert.equal(fixture.app.calls.length, 0);
+    });
+  }
+  for (const supplied of ['', 'short', 'x'.repeat(emailHealthSecret.length), 'x'.repeat(257)]) {
+    const fixture = emailHealthFixture();
+    const response = await fixture.app.invoke('email-health', {}, {
+      authorization: `Bearer ${token()}`, headers: { 'x-email-health-secret': supplied },
+    });
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { error: 'Unauthorized' });
+    assert.equal(fixture.app.calls.length, 0);
+  }
+});
+
+test('email health rejects missing or invalid authentication configuration before network calls', async t => {
+  for (const expected of [undefined, '', ' ', 'short', 'x'.repeat(257)]) {
+    await t.test(String(expected?.length ?? 'missing'), async () => {
+      const fixture = emailHealthFixture({ environment: { EMAIL_HEALTH_SECRET: expected } });
+      const response = await fixture.app.invoke('email-health', {}, { headers: emailHealthHeaders });
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), { error: 'Email health monitoring is unavailable' });
+      assert.equal(fixture.app.calls.length, 0);
+    });
+  }
+});
+
+test('email health rejects private request data, malformed JSON and oversized streamed bodies before onward calls', async t => {
+  for (const body of ['null', '[]', '{', { email: 'never-send@example.test' }, { action: 'send' }]) {
+    await t.test(JSON.stringify(body), async () => {
+      const fixture = emailHealthFixture();
+      const response = await fixture.app.invoke('email-health', body, { headers: emailHealthHeaders });
+      assert.equal(response.status, 400);
+      assert.deepEqual(await response.json(), { error: 'Invalid request' });
+      assert.equal(fixture.app.calls.length, 0);
+    });
+  }
+  const fixture = emailHealthFixture();
+  const request = streamedRequest([new Uint8Array(16 * 1024), new Uint8Array(1)], {
+    headers: { ...emailHealthHeaders, 'Content-Length': '1' },
+  });
+  const response = await fixture.app.invokeRequest('email-health', request);
+  assert.equal(response.status, 413);
+  assert.deepEqual(await response.json(), { error: 'Invalid request' });
+  assert.equal(fixture.app.calls.length, 0);
+});
+
+test('email health never reads request bytes before authenticating its private header', async () => {
+  let reads = 0;
+  const fixture = emailHealthFixture();
+  const request = streamedRequest([new Uint8Array(16 * 1024 + 1)], { onRead: () => reads++ });
+  const response = await fixture.app.invokeRequest('email-health', request);
+  assert.equal(response.status, 401);
+  assert.equal(reads, 0);
+  assert.equal(fixture.app.calls.length, 0);
+});
+
+test('email health requires a safe server destination and service role before attempting the provider', async t => {
+  for (const environment of [
+    { SUPABASE_URL: undefined }, { SUPABASE_SERVICE_ROLE_KEY: undefined },
+    { SUPABASE_URL: ['https://', 'user:', 'synthetic-password', '@backend.example.invalid'].join('') },
+    { SUPABASE_URL: 'https://backend.example.invalid/?credential=synthetic-private' },
+    { SUPABASE_URL: 'https://backend.example.invalid/private' },
+    { SUPABASE_URL: 'http://backend.example.invalid' },
+  ]) {
+    await t.test(Object.keys(environment)[0], async () => {
+      const fixture = emailHealthFixture({ environment });
+      const response = await fixture.app.invoke('email-health', {}, { headers: emailHealthHeaders });
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), { error: 'Email health monitoring is unavailable' });
+      assert.equal(fixture.app.calls.length, 0);
+    });
+  }
+});
+
+test('a successful email API probe records only authentication status without reading its sensitive body or sending mail', async () => {
+  const fixture = emailHealthFixture({ environment: { BREVO_API_KEY: '  synthetic-provider-token  ' } });
+  const response = await fixture.app.invoke('email-health', {}, { headers: emailHealthHeaders });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { status: 'api-authenticated' });
+  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+  assert.equal(response.headers.has('Access-Control-Allow-Origin'), false);
+  assert.deepEqual(fixture.records, [{ p_status: 'api-authenticated', p_http_status: 200 }]);
+  assert.equal(fixture.bodyReads(), 0);
+  assert.equal(fixture.bodyCancellations(), 1);
+  assert.deepEqual(fixture.app.calls.map(call => call.url), [cacheUrl, emailHealthProvider, emailHealthRecorder]);
+  assert.equal(fixture.app.calls.some(call => call.url.includes('/smtp/email')), false);
+  assert.equal(JSON.stringify(fixture.records).includes('synthetic'), false);
+  assert.equal(fixture.app.sdkCalls.length, 0);
+});
+
+test('email health records missing API configuration without issuing a provider request', async t => {
+  for (const apiKey of [undefined, '', ' ']) {
+    await t.test(String(apiKey), async () => {
+      const fixture = emailHealthFixture({ environment: { BREVO_API_KEY: apiKey } });
+      const response = await fixture.app.invoke('email-health', {}, { headers: emailHealthHeaders });
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), { status: 'unconfigured' });
+      assert.deepEqual(fixture.records, [{ p_status: 'unconfigured', p_http_status: null }]);
+      assert.equal(fixture.app.calls.some(call => call.url === emailHealthProvider), false);
+    });
+  }
+});
+
+test('email health classifies provider rejection, quota and outage without exposing its body', async t => {
+  for (const upstream of [201, 400, 401, 403, 429, 500, 503]) {
+    await t.test(String(upstream), async () => {
+      const fixture = emailHealthFixture({ providerStatus: upstream });
+      const response = await fixture.app.invoke('email-health', {}, { headers: emailHealthHeaders });
+      const expected = upstream === 429 ? 'rate-limited' : 'provider-rejected';
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), { status: expected });
+      assert.deepEqual(fixture.records, [{ p_status: expected, p_http_status: upstream }]);
+      assert.equal(fixture.bodyReads(), 0);
+      assert.equal(fixture.bodyCancellations(), 1);
+    });
+  }
+});
+
+test('local email-health quota denial is recorded but makes no provider request', async () => {
+  const fixture = emailHealthFixture({ limiterResult: [0, 6, 123] });
+  const response = await fixture.app.invoke('email-health', {}, { headers: emailHealthHeaders });
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get('Retry-After'), '123');
+  assert.equal(response.headers.has('Access-Control-Allow-Origin'), false);
+  assert.deepEqual(await response.json(), { status: 'rate-limited' });
+  assert.deepEqual(fixture.records, [{ p_status: 'rate-limited', p_http_status: null }]);
+  assert.equal(fixture.app.calls.some(call => call.url === emailHealthProvider), false);
+});
+
+test('unavailable or malformed email-health limiter decisions fail closed and are recorded', async t => {
+  for (const result of [null, [], [1, 1], [true, 1, 1], [1, 1, 3601]]) {
+    await t.test(JSON.stringify(result), async () => {
+      const fixture = emailHealthFixture({ limiterResult: result });
+      const response = await fixture.app.invoke('email-health', {}, { headers: emailHealthHeaders });
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), { status: 'limiter-unavailable' });
+      assert.deepEqual(fixture.records, [{ p_status: 'limiter-unavailable', p_http_status: null }]);
+      assert.equal(fixture.app.calls.some(call => call.url === emailHealthProvider), false);
+    });
+  }
+});
+
+test('an email health status-write failure never claims successful monitoring or exposes database errors', async () => {
+  const fixture = emailHealthFixture({ recordStatus: 500 });
+  const response = await fixture.app.invoke('email-health', {}, { headers: emailHealthHeaders });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: 'Email health monitoring is unavailable' });
+  assert.equal(fixture.bodyReads(), 0);
+  assert.deepEqual(fixture.records, [{ p_status: 'api-authenticated', p_http_status: 200 }]);
+});
+
+test('all email maintenance network stages have deadlines and never send SMTP email on failure', async t => {
+  for (const stage of ['limiter', 'provider', 'recorder']) {
+    await t.test(stage, async () => {
+      const probe = deadlineProbe();
+      const path = stage === 'limiter' ? cacheUrl : stage === 'provider' ? emailHealthProvider : emailHealthRecorder;
+      const fixture = emailHealthFixture({ abortSignal: probe.abortSignal,
+        intercept: call => call.url === path ? probe.stall(call, 10_000) : undefined });
+      const response = await fixture.app.invoke('email-health', {}, { headers: emailHealthHeaders });
+      assert.equal(response.status, 503);
+      const body = await response.json();
+      assert.deepEqual(body, stage === 'recorder' ? { error: 'Email health monitoring is unavailable' }
+        : { status: stage === 'limiter' ? 'limiter-unavailable' : 'network-error' });
+      if (stage !== 'recorder') assert.deepEqual(fixture.records, [{ p_status: stage === 'limiter' ? 'limiter-unavailable' : 'network-error', p_http_status: null }]);
+      assert.equal(fixture.app.calls.some(call => call.url.includes('/smtp/email')), false);
+      assert.equal(JSON.stringify(body).includes('Synthetic'), false);
+    });
+  }
+});
+
+const brevoTransportPath = 'supabase/functions/_shared/brevo-transport.ts';
+const syntheticProxyPassword = 'synthetic-proxy-password';
+const encodedSyntheticCredential = 'synthetic%3Aproxy-password';
+const decodedSyntheticCredential = 'synthetic:proxy-password';
+const controlSyntheticCredential = 'synthetic%0Aprivate';
+const syntheticProxyUrl = ({ scheme = 'https', username = 'synthetic-user', password = syntheticProxyPassword,
+  host = 'synthetic.usefixie.com', port = '', pathname = '/', suffix = '' } = {}) =>
+  [scheme, '://', username, ':', password, '@', host, port ? `:${port}` : '', pathname, suffix].join('');
+const fixedEgressEnvironment = { BREVO_EGRESS_MODE: 'fixie', FIXIE_URL: syntheticProxyUrl() };
+
+function trackedProxyClient({ closeThrows = false } = {}) {
+  let closes = 0;
+  const client = { close() {
+    closes++;
+    if (closeThrows) throw new Error(`Synthetic close detail ${syntheticProxyPassword}`);
+  } };
+  return { client, closes: () => closes };
+}
+
+test('the legacy email transport stays direct only when no fixed-egress credentials are configured', async t => {
+  for (const mode of [undefined, 'direct']) {
+    await t.test(mode ?? 'unset', async () => {
+      const app = runtime({ environment: { BREVO_EGRESS_MODE: mode }, network: () => new Response(null, { status: 200 }) });
+      const transport = app.load(brevoTransportPath);
+      assert.equal(await transport.brevoStatus('account'), 200);
+      assert.equal(app.calls.length, 1);
+      assert.equal(app.calls[0].url, emailHealthProvider);
+      assert.equal(Object.hasOwn(app.calls[0], 'client'), false);
+      assert.equal(app.httpClientCalls.length, 0);
+    });
+  }
+});
+
+test('fixed email egress uses a TLS proxy with separate credentials and keeps the Brevo destination pinned', async t => {
+  for (const operation of ['account', 'otp']) {
+    await t.test(operation, async () => {
+      const tracked = trackedProxyClient();
+      const probe = deadlineProbe();
+      let cancellations = 0;
+      const app = runtime({ abortSignal: probe.abortSignal,
+        environment: { ...fixedEgressEnvironment, FIXIE_URL: syntheticProxyUrl({ username: 'synthetic%2Duser', password: encodedSyntheticCredential, port: '443' }) },
+        createHttpClient: () => tracked.client,
+        network: () => ({ status: operation === 'account' ? 200 : 201,
+          json() { assert.fail('provider JSON must never be inspected'); },
+          text() { assert.fail('provider text must never be inspected'); },
+          body: { cancel() { cancellations++; return Promise.resolve(); } },
+        }),
+      });
+      const payload = operation === 'otp' ? { subject: 'Synthetic verification code', to: [{ email }] } : undefined;
+      const status = await app.load(brevoTransportPath).brevoStatus(operation, payload);
+      assert.equal(status, operation === 'account' ? 200 : 201);
+      assert.deepEqual(app.httpClientCalls, [{ proxy: {
+        url: 'https://synthetic.usefixie.com',
+        basicAuth: { username: 'synthetic-user', password: decodedSyntheticCredential },
+      } }]);
+      assert.equal(app.calls.length, 1);
+      const call = app.calls[0];
+      assert.equal(call.url, operation === 'account' ? emailHealthProvider : 'https://api.brevo.com/v3/smtp/email');
+      assert.equal(call.method, operation === 'account' ? 'GET' : 'POST');
+      assert.equal(call.client, tracked.client);
+      assert.equal(call.redirect, 'error');
+      assert.equal(call.headers['api-key'], syntheticEnvironment.BREVO_API_KEY);
+      assert.equal(call.headers.Accept, 'application/json');
+      assert.equal(call.headers['Content-Type'], operation === 'otp' ? 'application/json' : undefined);
+      assert.equal(Object.keys(call.headers).some(key => /authorization|proxy/i.test(key)), false);
+      assert.equal(JSON.stringify(call.headers).includes('synthetic-user'), false);
+      assert.equal(probe.records.get(call.signal).milliseconds, operation === 'account' ? 10_000 : 20_000);
+      assert.deepEqual(call.body === undefined ? undefined : JSON.parse(call.body), payload);
+      assert.equal(cancellations, 1);
+      assert.equal(tracked.closes(), 1);
+    });
+  }
+});
+
+test('fixed egress rejects unsafe destinations, partial configuration and malformed credentials before creating a client', async t => {
+  const invalid = [
+    ['proxy without mode', { FIXIE_URL: syntheticProxyUrl() }],
+    ['direct with proxy', { ...fixedEgressEnvironment, BREVO_EGRESS_MODE: 'direct' }],
+    ['unknown mode', { ...fixedEgressEnvironment, BREVO_EGRESS_MODE: 'automatic' }],
+    ['missing proxy', { BREVO_EGRESS_MODE: 'fixie' }],
+    ['HTTP proxy', { ...fixedEgressEnvironment, FIXIE_URL: syntheticProxyUrl({ scheme: 'http', port: '80' }) }],
+    ['unrelated domain', { ...fixedEgressEnvironment, FIXIE_URL: syntheticProxyUrl({ host: 'proxy.example.invalid' }) }],
+    ['hostname suffix trick', { ...fixedEgressEnvironment, FIXIE_URL: syntheticProxyUrl({ host: 'synthetic.usefixie.com.evil.test' }) }],
+    ['IP literal', { ...fixedEgressEnvironment, FIXIE_URL: syntheticProxyUrl({ host: '192.0.2.10' }) }],
+    ['parent domain', { ...fixedEgressEnvironment, FIXIE_URL: syntheticProxyUrl({ host: 'usefixie.com' }) }],
+    ['wrong proxy port', { ...fixedEgressEnvironment, FIXIE_URL: syntheticProxyUrl({ port: '8443' }) }],
+    ['proxy path', { ...fixedEgressEnvironment, FIXIE_URL: syntheticProxyUrl({ pathname: '/private' }) }],
+    ['proxy query', { ...fixedEgressEnvironment, FIXIE_URL: syntheticProxyUrl({ suffix: '?region=synthetic' }) }],
+    ['empty query marker', { ...fixedEgressEnvironment, FIXIE_URL: syntheticProxyUrl({ suffix: '?' }) }],
+    ['proxy fragment', { ...fixedEgressEnvironment, FIXIE_URL: syntheticProxyUrl({ suffix: '#synthetic' }) }],
+    ['empty fragment marker', { ...fixedEgressEnvironment, FIXIE_URL: syntheticProxyUrl({ suffix: '#' }) }],
+    ['missing username', { ...fixedEgressEnvironment, FIXIE_URL: syntheticProxyUrl({ username: '' }) }],
+    ['missing password', { ...fixedEgressEnvironment, FIXIE_URL: syntheticProxyUrl({ password: '' }) }],
+    ['encoded control', { ...fixedEgressEnvironment, FIXIE_URL: syntheticProxyUrl({ password: controlSyntheticCredential }) }],
+    ['broken percent encoding', { ...fixedEgressEnvironment, FIXIE_URL: syntheticProxyUrl({ username: 'synthetic%GGuser' }) }],
+    ['oversized credentials', { ...fixedEgressEnvironment, FIXIE_URL: syntheticProxyUrl({ password: 'x'.repeat(513) }) }],
+    ['oversized URL', { ...fixedEgressEnvironment, FIXIE_URL: syntheticProxyUrl({ host: 'x'.repeat(2100) + '.usefixie.com' }) }],
+    ['missing Brevo key', { ...fixedEgressEnvironment, BREVO_API_KEY: undefined }],
+  ];
+  for (const [label, environment] of invalid) {
+    await t.test(label, async () => {
+      const app = runtime({ environment, createHttpClient: () => { assert.fail('invalid config must not create a proxy client'); } });
+      const transport = app.load(brevoTransportPath);
+      await assert.rejects(transport.brevoStatus('account'), error => {
+        assert.ok(error instanceof transport.BrevoTransportConfigurationError);
+        assert.equal(error.message, 'Email transport configuration is unavailable');
+        assert.equal(error.message.includes(syntheticProxyPassword), false);
+        return true;
+      });
+      assert.equal(app.calls.length, 0);
+      assert.equal(app.httpClientCalls.length, 0);
+    });
+  }
+});
+
+test('fixed egress has no direct fallback if the runtime cannot create a usable proxy client', async t => {
+  for (const [label, createHttpClient] of [
+    ['missing native API', undefined],
+    ['native API rejection', () => { throw new Error(`Synthetic private proxy detail ${syntheticProxyPassword}`); }],
+    ['empty client', () => undefined],
+    ['unclosable client', () => ({})],
+  ]) {
+    await t.test(label, async () => {
+      const app = runtime({ environment: fixedEgressEnvironment, createHttpClient });
+      const transport = app.load(brevoTransportPath);
+      await assert.rejects(transport.brevoStatus('account'), error => {
+        assert.ok(error instanceof transport.BrevoTransportConfigurationError);
+        assert.equal(error.message.includes(syntheticProxyPassword), false);
+        return true;
+      });
+      assert.equal(app.calls.length, 0);
+    });
+  }
+});
+
+test('the private email transport cannot become an arbitrary URL, method or body forwarding endpoint', async t => {
+  for (const [label, operation, payload] of [
+    ['arbitrary URL', 'https://example.invalid/private', undefined],
+    ['unknown operation', 'DELETE', undefined],
+    ['account payload', 'account', { headers: { private: 'synthetic' } }],
+    ['missing OTP payload', 'otp', undefined],
+    ['null OTP payload', 'otp', null],
+    ['array OTP payload', 'otp', []],
+    ['string OTP payload', 'otp', 'synthetic'],
+  ]) {
+    await t.test(label, async () => {
+      const app = runtime({ environment: fixedEgressEnvironment, createHttpClient: () => trackedProxyClient().client });
+      const transport = app.load(brevoTransportPath);
+      await assert.rejects(transport.brevoStatus(operation, payload), error => error instanceof transport.BrevoTransportConfigurationError);
+      assert.equal(app.calls.length, 0);
+      assert.equal(app.httpClientCalls.length, 0);
+    });
+  }
+  const cyclic = {};
+  cyclic.self = cyclic;
+  const app = runtime({ environment: fixedEgressEnvironment, createHttpClient: () => trackedProxyClient().client });
+  const transport = app.load(brevoTransportPath);
+  await assert.rejects(transport.brevoStatus('otp', cyclic), error => error instanceof transport.BrevoTransportConfigurationError);
+  await assert.rejects(transport.brevoStatus('otp', { toJSON() { return undefined; } }),
+    error => error instanceof transport.BrevoTransportConfigurationError);
+  assert.equal(app.calls.length, 0);
+  assert.equal(app.httpClientCalls.length, 0);
+});
+
+test('proxy errors and provider quotas do not retry directly or reveal transport diagnostics', async t => {
+  for (const outcome of ['network failure', 200, 201, 401, 407, 429, 502]) {
+    await t.test(String(outcome), async () => {
+      const tracked = trackedProxyClient();
+      const app = runtime({ environment: fixedEgressEnvironment, createHttpClient: () => tracked.client, network: () => {
+        if (outcome === 'network failure') throw new Error(`${syntheticProxyUrl()} ${syntheticEnvironment.BREVO_API_KEY}`);
+        return { status: outcome,
+          json() { assert.fail('private provider diagnostics must not be parsed'); },
+          text() { assert.fail('private provider diagnostics must not be read'); },
+          body: { cancel: () => Promise.resolve() },
+        };
+      } });
+      const pending = app.load(brevoTransportPath).brevoStatus('account');
+      if (outcome === 'network failure') await assert.rejects(pending, error => {
+        assert.equal(error.message, 'Email transport request failed');
+        return true;
+      });
+      else assert.equal(await pending, outcome);
+      assert.equal(app.calls.length, 1);
+      assert.equal(app.calls[0].client, tracked.client);
+      assert.equal(tracked.closes(), 1);
+    });
+  }
+});
+
+test('provider-body disposal and proxy cleanup cannot hang or change an already returned provider outcome', { timeout: 2000 }, async t => {
+  for (const cleanup of ['hanging cancellation', 'rejected cancellation', 'throwing cancellation', 'missing body', 'throwing close']) {
+    await t.test(cleanup, async () => {
+      const tracked = trackedProxyClient({ closeThrows: cleanup === 'throwing close' });
+      const app = runtime({ environment: fixedEgressEnvironment, createHttpClient: () => tracked.client, network: () => ({ status: 201,
+        body: cleanup === 'missing body' ? null : { cancel() {
+          if (cleanup === 'hanging cancellation') return new Promise(() => undefined);
+          if (cleanup === 'rejected cancellation') return Promise.reject(new Error('Synthetic cancellation failure'));
+          if (cleanup === 'throwing cancellation') throw new Error('Synthetic cancellation exception');
+          return Promise.resolve();
+        } },
+      }) });
+      assert.equal(await app.load(brevoTransportPath).brevoStatus('otp', { subject: 'Synthetic message' }), 201);
+      assert.equal(tracked.closes(), 1);
+      assert.equal(app.calls.length, 1);
+    });
+  }
+});
+
+test('OTP delivery sends only its Brevo request through fixed egress and preserves cache isolation', async () => {
+  const fake = otpNetwork();
+  const tracked = trackedProxyClient();
+  const app = runtime({ environment: fixedEgressEnvironment, createHttpClient: () => tracked.client, network: fake.network });
+  const response = await app.invoke('request-email-otp', otpRequest);
+  assert.equal(response.status, 202);
+  assert.equal(typeof (await response.json()).challengeId, 'string');
+  assert.equal(fake.messages.length, 1);
+  assert.equal(fake.messages[0].to[0].email, email);
+  assert.equal(app.calls.filter(call => call.client === tracked.client).length, 1);
+  assert.equal(app.calls.find(call => call.client === tracked.client).url, 'https://api.brevo.com/v3/smtp/email');
+  for (const call of app.calls.filter(call => call.url === cacheUrl)) assert.equal(Object.hasOwn(call, 'client'), false);
+  assert.equal(app.httpClientCalls.length, 1);
+  assert.equal(tracked.closes(), 1);
+});
+
+test('OTP proxy failures revoke the pending challenge without bypassing the relay or exposing its credentials', async t => {
+  for (const failure of ['missing proxy API', 'network failure', 407, 429]) {
+    await t.test(String(failure), async () => {
+      const fake = otpNetwork();
+      const tracked = trackedProxyClient();
+      const app = runtime({ environment: fixedEgressEnvironment,
+        createHttpClient: failure === 'missing proxy API' ? undefined : () => tracked.client,
+        network: call => {
+          if (call.url !== 'https://api.brevo.com/v3/smtp/email') return fake.network(call);
+          if (failure === 'network failure') throw new Error(`Synthetic private proxy ${syntheticProxyPassword}`);
+          return json({ private: syntheticProxyPassword }, failure);
+        },
+      });
+      const response = await app.invoke('request-email-otp', otpRequest);
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), { error: 'Verification email could not be sent' });
+      assert.equal(fake.commands.some(command => command[0] === 'DEL'), true);
+      assert.equal([...fake.store.keys()].some(key => key.startsWith('otp:challenge:')), false);
+      const providerCalls = app.calls.filter(call => call.url === 'https://api.brevo.com/v3/smtp/email');
+      assert.equal(providerCalls.length, failure === 'missing proxy API' ? 0 : 1);
+      for (const call of providerCalls) assert.equal(call.client, tracked.client);
+      assert.equal(tracked.closes(), failure === 'missing proxy API' ? 0 : 1);
+    });
+  }
+});
+
+test('scheduled email health proxies only Brevo while its limiter and safe status RPC remain direct', async () => {
+  const tracked = trackedProxyClient();
+  const fixture = emailHealthFixture({ environment: fixedEgressEnvironment, createHttpClient: () => tracked.client });
+  const response = await fixture.app.invoke('email-health', {}, { headers: emailHealthHeaders });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { status: 'api-authenticated' });
+  assert.deepEqual(fixture.records, [{ p_status: 'api-authenticated', p_http_status: 200 }]);
+  assert.equal(fixture.app.calls.find(call => call.url === emailHealthProvider).client, tracked.client);
+  for (const call of fixture.app.calls.filter(call => call.url !== emailHealthProvider)) assert.equal(Object.hasOwn(call, 'client'), false);
+  assert.equal(tracked.closes(), 1);
+  assert.equal(fixture.bodyReads(), 0);
+  assert.equal(fixture.bodyCancellations(), 1);
+  assert.equal(fixture.app.calls.some(call => call.url.includes('/smtp/email')), false);
+});
+
+test('health records unusable fixed-egress configuration without attempting direct Brevo access', async () => {
+  const fixture = emailHealthFixture({ environment: fixedEgressEnvironment });
+  const response = await fixture.app.invoke('email-health', {}, { headers: emailHealthHeaders });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { status: 'unconfigured' });
+  assert.deepEqual(fixture.records, [{ p_status: 'unconfigured', p_http_status: null }]);
+  assert.equal(fixture.app.calls.some(call => call.url === emailHealthProvider), false);
+});
+
+test('health records proxy failures and quota exhaustion without direct retries or private diagnostics', async t => {
+  for (const upstream of ['network failure', 407, 429]) {
+    await t.test(String(upstream), async () => {
+      const tracked = trackedProxyClient();
+      const fixture = emailHealthFixture({ environment: fixedEgressEnvironment,
+        createHttpClient: () => tracked.client,
+        intercept: call => {
+          if (call.url !== emailHealthProvider) return undefined;
+          if (upstream === 'network failure') return Promise.reject(new Error(`Synthetic proxy detail ${syntheticProxyPassword}`));
+          return json({ private: syntheticProxyPassword }, upstream);
+        },
+      });
+      const response = await fixture.app.invoke('email-health', {}, { headers: emailHealthHeaders });
+      const expected = upstream === 'network failure' ? 'network-error' : upstream === 429 ? 'rate-limited' : 'provider-rejected';
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), { status: expected });
+      assert.deepEqual(fixture.records, [{ p_status: expected, p_http_status: upstream === 'network failure' ? null : upstream }]);
+      const providerCalls = fixture.app.calls.filter(call => call.url === emailHealthProvider);
+      assert.equal(providerCalls.length, 1);
+      assert.equal(providerCalls[0].client, tracked.client);
+      assert.equal(tracked.closes(), 1);
+      assert.equal(fixture.app.calls.some(call => call.url.includes('/smtp/email')), false);
+    });
+  }
+});

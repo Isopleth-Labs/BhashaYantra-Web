@@ -1,0 +1,88 @@
+.office-pro-word .office-editor-tools label:has(input[type="number"]) input { width: 4.3rem; }
+.office-pro-word .office-editor-tools label:has(input[type="text"]) input { width: min(13rem, 54vw); }
+.office-pro .office-pro-word .office-editor-check { display: inline-flex; flex-direction: row; align-items: center; min-height: 38px; padding-inline: 4px; }
+.office-pro-word .office-editor-check input { width: 17px; height: 17px; min-height: 0; accent-color: var(--office-accent); }
+.office-pro .office-word-tool-group { display: flex; flex-wrap: wrap; gap: 7px; align-items: end; min-width: 0; max-width: 100%; }
+.office-pro .office-word-type-controls select[aria-label="Paragraph style"] { width: 6.75rem; }
+.office-pro .office-word-type-controls select[aria-label="Font family"] { width: 8rem; }
+.office-pro .office-word-type-controls select[aria-label="Font size"] { width: 5.5rem; }
+.office-pro .office-word-colour-controls select { width: 5.25rem; }
+.office-pro .office-word-mark-controls button { width: 36px; min-height: 36px; padding: 4px; }
+.office-pro .office-word-mark-controls button[aria-pressed="mixed"] { border-color: var(--office-accent); border-style: dashed; background: var(--office-selected); }
+.office-pro .office-word-view-options { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; }
+.office-pro .office-table-commands { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; padding-block-start: 10px; border-top: 1px solid var(--office-line); align-items: end; }
+.office-pro .office-find { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--office-line); }
+.office-pro .office-find input:not([type="checkbox"]) { width: min(12rem, 63vw); }
+.office-pro .office-paper-a4 { align-self: end; padding: 9px 12px; color: var(--office-muted); font-weight: 700; }
+
+.office-pro .office-paper-scroll {
+  max-block-size: min(65vh, 850px);
+  overflow: auto;
+  padding: clamp(12px, 2.2vw, 30px);
+  background: #dce0e5;
+  color-scheme: light;
+  scroll-padding: 20px;
+  scrollbar-gutter: stable;
+}
+.office-pro .office-paper-scroll[data-view="a4"] { min-block-size: min(48vh, 520px); }
+.office-pro .office-paper-sheet {
+  box-sizing: border-box;
+  width: var(--office-paper-width);
+  min-height: var(--office-paper-height);
+  margin-inline: auto;
+  padding: var(--office-paper-top) var(--office-paper-right) var(--office-paper-bottom) var(--office-paper-left);
+  zoom: var(--office-paper-zoom);
+  background: #fff;
+  color: #20232a;
+  font: 12pt/1.15 var(--office-paper-font);
+  box-shadow: 0 2px 5px #272d3b16, 0 16px 44px #272d3b19;
+  overflow-wrap: anywhere;
+}
+.office-pro .office-paper-scroll[data-view="compact"] .office-paper-sheet {
+  width: min(var(--office-paper-width), calc(100% / var(--office-paper-zoom)));
+  min-height: 0;
+  padding-block: min(var(--office-paper-top), 2rem) min(var(--office-paper-bottom), 2rem);
+  padding-inline: min(var(--office-paper-left), clamp(1rem, 4vw, 3.5rem)) min(var(--office-paper-right), clamp(1rem, 4vw, 3.5rem));
+}
+.office-pro .office-paper-sheet :is(.office-page-header, .office-page-footer) { color: #526073; font: 10pt/1.5 var(--office-paper-font); white-space: pre-wrap; }
+.office-pro .office-page-header { margin-bottom: 16px; }
+.office-pro .office-page-footer { margin-top: 24px; }
+.office-pro .office-pro-word-document { min-height: 8rem; outline: none; white-space: pre-wrap; caret-color: #1c4588; }
+.office-pro .office-paper-sheet:focus-within { outline: 2px solid #708eb6; outline-offset: -1px; }
+.office-pro .office-pro-word-document p { margin: 0; }
+.office-pro .office-pro-word-document h1,
+.office-pro .office-pro-word-document h2,
+.office-pro .office-pro-word-document h3 { margin: .42em 0 .28em; color: inherit; font-family: inherit; line-height: 1.22; font-weight: 700; letter-spacing: normal; }
+.office-pro .office-pro-word-document h1 { font-size: 1.9em; }
+.office-pro .office-pro-word-document h2 { font-size: 1.5em; }
+.office-pro .office-pro-word-document h3 { font-size: 1.22em; }
+.office-pro .office-pro-word-document ul { list-style: disc; }
+.office-pro .office-pro-word-document ol { list-style: decimal; }
+.office-pro .office-pro-word-document :is(ul, ol) { padding-inline-start: 1.55em; margin: .42em 0; }
+.office-pro .office-pro-word-document table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-block: .55em; }
+.office-pro .office-pro-word-document :is(td, th) { padding: .32em .5em; border: 1px solid #8c96a5; min-width: 32px; position: relative; vertical-align: top; }
+.office-pro .office-pro-word-document th { background: #eff2f6; font-weight: 700; }
+.office-pro .office-pro-word-document table[data-word-border="none"] :is(td, th) { border-color: transparent; }
+.office-pro .office-pro-word-document .selectedCell::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 1px #285e9e; background: #4d8bd421; pointer-events: none; }
+.office-pro .office-pro-word-document [data-word-page-break] { border-top: 1px dashed #9da6b4; margin-block: 22px; }
+.office-pro .office-pro-word-document ::selection { background: #b9d4f8; color: #1c2d46; }
+.office-print-dialog {
+  border: 1px solid #b9c3d0;
+  border-radius: 14px;
+  width: min(940px, calc(100vw - 24px));
+  max-width: none;
+  color: #252930;
+  background: #f6f7f9;
+  margin: auto;
+  padding: 0;
+  color-scheme: light;
+}
+.office-print-dialog::backdrop { background: #10131abd; }
+.office-print-dialog > header { padding: 12px 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.office-print-dialog > header p { margin: 3px 0 0; font-size: 13px; color: #535f70; }
+.office-print-dialog > header > div:last-child { display: flex; align-items: center; gap: 8px; }
+.office-print-dialog iframe { display: block; width: 100%; min-height: 65vh; border: 0; background: #fff; }
+@media (max-width: 710px), (pointer: coarse) {
+  .office-pro .office-word-mark-controls button { width: 42px; min-height: 42px; }
+  .office-pro .office-find button { min-height: 42px; }
+}

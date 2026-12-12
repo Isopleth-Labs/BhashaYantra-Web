@@ -1,0 +1,361 @@
+/* Utility UI follows the workstation's brand roles. Editor fonts, physical-key
+   glyphs, timed exam surfaces and printed reports retain their own typography. */
+@media screen {
+  .app-frame .mode-card { min-height: 64px; font-family: var(--font-ui); }
+  .app-frame .mode-card strong { font-size: 15px; line-height: 1.4; }
+  .app-frame .mode-card small { font-size: 14px; line-height: 1.45; }
+  .app-frame .mode-card.active { color: var(--foreground); background: var(--primary-soft); box-shadow: inset 2px 0 var(--primary); }
+  .app-frame .mode-card.active small { color: var(--muted-foreground); }
+  .app-frame .mode-card.active > svg { color: var(--primary); }
+
+  .app-frame .right-rail .rail-card-title { font: 600 15px/1.4 var(--font-ui); }
+  .app-frame .right-rail :is(.rail-link, .rail-card-title button) { min-height: 44px; font: 600 14px/1.4 var(--font-ui); }
+  .app-frame .right-rail .search-field { min-height: 44px; }
+  .app-frame .right-rail .search-field input { font: 400 14px/1.4 var(--font-ui); }
+  .app-frame .right-rail .drop-zone { padding: 14px; gap: 8px; border-color: var(--border-strong); }
+  .app-frame .right-rail .drop-zone > span:not(.document-button) { font: 400 14px/1.5 var(--font-ui); }
+  .app-frame .right-rail .drop-zone small { font: 400 13px/1.45 var(--font-ui); }
+  .app-frame .right-rail .document-button { min-height: 44px; color: var(--primary-foreground); font: 600 14px/1.4 var(--font-ui); }
+  .app-frame .right-rail .green-icon { color: var(--primary); background: var(--primary-soft); }
+  .app-frame .right-rail .summary-title svg { color: var(--primary); }
+
+  .app-frame .typing-card,
+  .app-frame .converter-card {
+    container: workspace-tool / inline-size;
+  }
+
+  .app-frame .typing-heading h1,
+  .app-frame .converter-heading h1,
+  .app-frame .academy-header h1,
+  .app-frame .office-efficiency-page:is(.office-phase-catalog, .office-phase-instructions) .office-efficiency-hero h1,
+  .app-frame .keyboard-iq-hero h1,
+  .app-frame .keyboard-iq-result-head h1 {
+    color: var(--foreground);
+    font-family: var(--font-ui);
+    font-size: clamp(28px, 1.5vw + 12px, 34px);
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -.025em;
+  }
+
+  .app-frame .typing-heading p,
+  .app-frame .converter-heading p,
+  .app-frame .typing-card .typing-productivity-panel > p,
+  .app-frame .typing-card .direct-typing-copy p,
+  .app-frame .academy-header p,
+  .app-frame .academy-orientation p,
+  .app-frame .office-efficiency-page:is(.office-phase-catalog, .office-phase-instructions) .office-efficiency-hero p,
+  .app-frame .office-paper-summary > p,
+  .app-frame .office-instruction-sheet header > p,
+  .app-frame .office-bilingual-rules li {
+    font-family: var(--font-ui);
+    font-size: 16px;
+    line-height: 1.55;
+  }
+
+  .app-frame .typing-heading,
+  .app-frame .converter-heading {
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+
+  .app-frame .typing-card .direct-typing-panel {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 16px;
+  }
+
+  .app-frame .typing-card .direct-typing-copy strong,
+  .app-frame .typing-card .typing-panel-heading strong,
+  .app-frame .typing-card .productivity-format-list strong,
+  .app-frame .converter-card .converter-tool-tabs strong {
+    font-family: var(--font-ui);
+    font-size: 16px;
+    line-height: 1.35;
+  }
+
+  .app-frame .typing-card :is(.typing-status-chip, .typing-panel-meta, .typing-panel-heading small, .typing-live-status, .typing-metric small, .productivity-format-list small, .productivity-note, .advanced-hint, .advanced-toggle-row > span),
+  .app-frame .converter-card :is(.converter-status-chip, .converter-tool-tabs small, .editor-meta, .converter-feedback, .converter-profile-coverage, .converter-profile-coverage small, .translation-provider-help, .translation-provider-message),
+  .app-frame .keyboard-iq :is(.keyboard-iq-meta, .keyboard-iq-privacy, .keyboard-iq-select-hint) {
+    font-family: var(--font-ui);
+    font-size: 14px;
+    line-height: 1.45;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  .app-frame .typing-card .typing-metrics { flex-wrap: wrap; }
+  .app-frame .converter-card .converter-tool-tabs :is(strong, small) { white-space: normal; overflow: visible; text-overflow: clip; }
+  .app-frame .converter-card .converter-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+  .app-frame .converter-card .converter-actions .action-group { min-width: 0; flex-wrap: wrap; }
+  .app-frame .converter-card .converter-actions .action-group-right { margin-left: auto; }
+  .app-frame .converter-card .converter-feedback { flex-wrap: wrap; }
+  .app-frame .typing-card .typing-metric { min-height: 44px; }
+  .app-frame .typing-card .typing-metric strong { font-size: 18px; }
+  .app-frame .typing-card .advanced-form-card h3 { font-family: var(--font-ui); font-size: 18px; }
+  .app-frame .typing-card .productivity-format-list { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  .app-frame .typing-card .productivity-format-list strong { white-space: normal; }
+
+  .app-frame .typing-card .advanced-manager-heading h2,
+  .app-frame .converter-card .editor-title-row h2,
+  .app-frame .academy-brief h2,
+  .app-frame .academy-orientation h2,
+  .app-frame .office-paper-summary h2,
+  .app-frame .office-instruction-sheet h2 {
+    font-family: var(--font-ui);
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: -.015em;
+  }
+
+  .app-frame .typing-card .advanced-manager-heading p,
+  .app-frame .typing-card .advanced-inline-fields label,
+  .app-frame .converter-card .translation-provider-field label,
+  .app-frame .office-paper-summary > label {
+    font-family: var(--font-ui);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  .app-frame .typing-card .advanced-inline-fields input:not(.devanagari),
+  .app-frame .converter-card .editor-panel select,
+  .app-frame .converter-card .translation-provider-field :is(input, select),
+  .app-frame .academy .academy-lessonbar select,
+  .app-frame .academy .coach-settings select,
+  .app-frame .office-paper-summary select {
+    min-height: 44px;
+    height: auto;
+    padding: 9px 12px;
+    border-color: var(--control-border);
+    font-family: var(--font-ui);
+    font-size: 16px;
+    line-height: 1.4;
+  }
+
+  .app-frame .office-paper-browser > aside button strong {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  /* The original academy's navy skin is replaced by the shared brand material. */
+  .app-frame .academy-header {
+    min-height: 100px;
+    flex-wrap: wrap;
+    padding: 18px 22px;
+    color: var(--foreground);
+    background: var(--surface-raised);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .app-frame .academy-header p,
+  .app-frame .academy-progress span,
+  .app-frame .academy-course,
+  .app-frame .academy-panel-title,
+  .app-frame .academy-stage-list > button,
+  .app-frame .academy-stage-list :is(small, em),
+  .app-frame .academy-module > :is(span, small),
+  .app-frame .academy-module > button small {
+    color: var(--muted-foreground);
+  }
+
+  .app-frame .academy-course {
+    border-color: var(--border);
+    background: var(--surface);
+  }
+
+  .app-frame .academy-workbench {
+    overflow-y: auto;
+    background: var(--background);
+  }
+  :root[data-theme="dark"] .app-frame .academy-workbench { background: var(--background); }
+
+  .app-frame .academy-stage-list > button:hover {
+    background: var(--surface-muted);
+  }
+
+  .app-frame .academy-stage-list > button.active,
+  .app-frame .academy-module > button.active {
+    border-color: var(--primary);
+    color: var(--foreground);
+    background: var(--primary-soft);
+  }
+
+  .app-frame .academy-stage-list > button > span,
+  .app-frame .academy-instruction-link { color: var(--primary); }
+  .app-frame .academy-module > strong { color: var(--foreground); }
+  .app-frame .academy-module,
+  .app-frame .academy-module > button,
+  .app-frame .academy-instruction-link { border-color: var(--border); }
+  .app-frame .academy-module > button { color: var(--foreground); }
+  .app-frame .academy :is(.academy-progress progress, .coach-score progress) { accent-color: var(--primary); }
+
+  .app-frame .academy :is(.academy-panel-title, .academy-lessonbar, .academy-input-label, .academy-copyboard-title, .academy-stage-list strong, .academy-module > strong, .academy-module > button > span, .academy-instruction-link, .coach-mastery strong, .coach-status strong, .drill-track strong, .orientation-foundation strong, .orientation-fingers strong, .orientation-route > strong) {
+    font-family: var(--font-ui);
+    font-size: 15px;
+    line-height: 1.4;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  .app-frame .academy :is(.academy-header > div:first-child > span, .academy-progress span, .academy-stage-list small, .academy-stage-list em, .academy-module > span, .academy-module > small, .academy-module > button small, .academy-method, .academy-brief p, .academy-brief dt, .academy-brief > div > span, .academy-lessonbar > span, .academy-input-label small, .academy-copyboard-title small, .coach-score span, .coach-mastery span, .coach-mastery small, .coach-status span, .coach-settings label, .coach-settings summary, .coach-weak small, .academy-history-drawer summary, .academy-history-drawer > p, .academy-history-list div, .drill-track small, .academy-keyline span, .academy-keyline small, .academy-token-guide > div:first-child strong, .academy-token-guide > div:first-child span, .academy-orientation header > span, .orientation-fingers span, .orientation-route > span) {
+    font-family: var(--font-ui);
+    font-size: 14px;
+    line-height: 1.45;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  .app-frame .academy-stage-list :is(strong, small) {
+    overflow: visible;
+    white-space: normal;
+  }
+
+  .app-frame .academy .drill-track :is(strong, small) { white-space: normal; }
+
+  .app-frame .academy-stage-list > button {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    min-height: 72px;
+  }
+
+  .app-frame .academy-module > button,
+  .app-frame .academy-instruction-link { min-height: 44px; }
+  .app-frame .academy-brief p { white-space: normal; }
+  .app-frame .academy-brief dd { font-size: 16px; }
+  .app-frame .academy .coach-metrics .training-metric small { font-size: 14px; }
+  .app-frame .academy .coach-metrics .training-metric strong { font-size: 20px; }
+
+  .app-frame .academy-copyboard {
+    border-color: var(--border-strong);
+    color: var(--editor-foreground);
+    background: var(--editor-background);
+    box-shadow: none;
+  }
+
+  .app-frame .academy-copyboard-title {
+    border-color: var(--border);
+    color: var(--muted-foreground);
+    background: var(--surface-raised);
+  }
+
+  .app-frame .academy .copy-block { border-color: var(--border); }
+  .app-frame .academy .copy-block.active {
+    background: var(--primary-soft);
+    box-shadow: inset 4px 0 var(--primary);
+  }
+  .app-frame .academy .copy-block > span {
+    color: var(--muted-foreground);
+    font-size: 14px;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  .app-frame .academy .orientation-fingers > div {
+    color: var(--foreground);
+    background: var(--surface-muted);
+  }
+
+  .app-frame .academy .orientation-fingers > div span { color: var(--muted-foreground); }
+  .app-frame .academy-orientation footer {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+    font-size: 14px;
+  }
+
+  .app-frame .office-efficiency-page:is(.office-phase-catalog, .office-phase-instructions) .office-efficiency-hero > div:last-child svg { color: var(--primary); }
+  .app-frame .office-efficiency-page:is(.office-phase-catalog, .office-phase-instructions) :is(.office-efficiency-hero > div > span, .office-mode-switch small),
+  .app-frame .office-paper-browser > aside > header span,
+  .app-frame .office-paper-browser > aside button small,
+  .app-frame .office-paper-summary dt,
+  .app-frame .office-paper-summary > :is(small, span),
+  .app-frame .office-instruction-sheet :is(.office-disclaimer, .office-instruction-questions > header > span) {
+    font-family: var(--font-ui);
+    font-size: 14px;
+    line-height: 1.45;
+    letter-spacing: normal;
+  }
+
+  .app-frame .office-efficiency-page:is(.office-phase-catalog, .office-phase-instructions) .office-mode-switch strong,
+  .app-frame .office-paper-browser > aside :is(header strong, button strong),
+  .app-frame .office-paper-summary dd {
+    font-family: var(--font-ui);
+    font-size: 16px;
+    line-height: 1.4;
+  }
+
+  .app-frame .keyboard-iq { --iq-panel-raised: var(--surface-raised); }
+  .app-frame .keyboard-iq-primary,
+  .app-frame .keyboard-iq-secondary { font-family: var(--font-ui); font-size: 15px; }
+  .app-frame .keyboard-iq-primary { color: var(--primary-foreground); }
+  .app-frame .keyboard-iq-primary:hover:not(:disabled) { background: var(--primary-hover); }
+  .app-frame .keyboard-iq-hero h1 em { font-weight: inherit; }
+  .app-frame .keyboard-iq-question h1 { font-size: clamp(24px, 2vw + 12px, 32px); }
+  .app-frame .keyboard-iq-review-list article > button { min-height: 44px; font-size: 14px; }
+
+  @container workspace-tool (max-width: 640px) {
+    .app-frame .typing-heading,
+    .app-frame .converter-heading { flex-direction: column; }
+    .app-frame .typing-card .typing-editor-grid { grid-template-columns: minmax(0, 1fr); }
+    .app-frame .converter-card .converter-tool-tabs { grid-template-columns: minmax(0, 1fr); }
+    .app-frame .typing-card .typing-panel-meta { flex-wrap: wrap; gap: 6px 12px; }
+  }
+
+  @media (min-width: 821px) and (max-width: 1440px) {
+    .app-frame .academy-grid { grid-template-columns: 220px minmax(0, 1fr); }
+    .app-frame .academy-coach { grid-template-columns: 90px minmax(0, 1fr) auto; }
+    .app-frame .academy-coach .coach-settings { grid-column: 3; grid-row: 1; }
+    .app-frame .academy-coach .academy-actions { display: flex; grid-column: 1 / -1; grid-row: 2; flex-wrap: wrap; justify-content: flex-end; }
+  }
+
+  @media (max-width: 820px) {
+    /* Practice shares the legacy exam shell. Let its stacked phone panels
+       follow document flow without changing the timed-exam viewport contract. */
+    #root:has(> .app-frame[data-workspace-tool="practice"] > .app-body.exam-active) { height: auto; min-height: 100dvh; overflow: visible; }
+    .app-frame[data-workspace-tool="practice"]:has(> .app-body.exam-active) { display: block; overflow: visible; }
+    .app-frame[data-workspace-tool="practice"] .app-body.exam-active { height: auto; grid-template-rows: auto auto; overflow: visible; }
+    .app-frame[data-workspace-tool="practice"] .workspace { height: auto; overflow: visible; }
+    .app-frame .academy { height: auto; grid-template-rows: auto auto; overflow: visible; }
+    .app-frame .academy-grid { display: flex; flex-direction: column; }
+    .app-frame .academy-course,
+    .app-frame .academy-workbench,
+    .app-frame .academy-coach { grid-column: auto; grid-row: auto; width: 100%; }
+    .app-frame .academy-course { max-height: 360px; border-right: 0; border-bottom: 1px solid var(--border); }
+    .app-frame .academy-workbench,
+    .app-frame .academy-training-panes,
+    .app-frame .academy-answer-pane { display: flex; flex-direction: column; overflow: visible; }
+    .app-frame .academy-copyboard { min-height: 200px; max-height: 360px; }
+    .app-frame .academy-editor-grid { grid-template-columns: minmax(0, 1fr); }
+    .app-frame .academy-editor-grid textarea { min-height: 160px; }
+    .app-frame .academy-unicode-preview { min-height: 100px; }
+    .app-frame .academy-stage-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .app-frame .academy-coach { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .app-frame .academy .coach-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .app-frame .academy .coach-settings[open] { position: static; width: auto; }
+  }
+
+  @media (max-width: 480px) {
+    .app-frame .academy-stage-list,
+    .app-frame .academy-coach { grid-template-columns: minmax(0, 1fr); }
+    .app-frame .academy-lessonbar label { min-width: 0; }
+    .app-frame .academy-header { padding: 18px 16px; }
+    .app-frame .academy-progress { min-width: 0; width: 100%; }
+  }
+}
+.training-tools-shell { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-width: 0; min-height: 0; }
+.training-tools-switch { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 6px clamp(12px, 3vw, 28px); border-bottom: 1px solid var(--border); background: var(--surface); font: 600 14px/1.2 var(--font-ui); }
+.training-tools-switch button { min-height: 40px; padding: 0 12px; color: var(--foreground); background: transparent; border: 1px solid transparent; border-radius: 7px; cursor: pointer; }
+.training-tools-switch button:hover { background: var(--surface-raised); }
+.training-tools-switch button[aria-pressed=true] { background: var(--surface-muted); border-color: var(--border-strong); }
+.training-tools-switch button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.training-learning-path { min-width: 0; margin-inline-start: auto; }
+.training-learning-path[open] { flex: 1 1 100%; }
+.training-learning-path > summary { box-sizing: border-box; width: fit-content; min-height: 40px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 7px; color: var(--foreground); background: var(--surface-raised); cursor: pointer; }
+.training-learning-path > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.training-learning-steps { max-block-size: min(38vh, 320px); overflow: auto; scroll-padding-block: 6px; margin-block: 6px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-raised); }
+.training-learning-steps p { margin: 4px 0 8px; color: var(--muted-foreground); font-weight: 400; line-height: 1.5; }
+.training-learning-steps ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 4px 16px; margin: 0; padding-inline-start: 2rem; list-style: decimal; }
+.training-learning-steps li::marker { color: var(--muted-foreground); }
+.training-learning-steps button { height: auto; padding: 7px 8px; text-align: start; }
+.training-tools-shell:has(.mock-exam-page.session-active) { grid-template-rows: minmax(0, 1fr); }
+.training-tools-shell:has(.mock-exam-page.session-active) > .training-tools-switch { display: none; }
