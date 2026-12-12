@@ -1,8 +1,10 @@
 # BhashaYantra Web · भाषायंत्र
 
-BhashaYantra is a browser-based typing and document workstation for Indian languages. Arena offers multilingual typing drills and training. Workstation covers typing tests, exam practice, stenography, editing and spreadsheet workflows.
+BhashaYantra Web is a browser-based typing and document workstation for Indian languages. Practice in Arena, prepare for typing and stenography exams, convert between KrutiDev and Unicode, or work with documents and spreadsheets in Workstation.
 
-[Hosted website (V1)](https://bhashayantra.isoplethlabs.workers.dev) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Windows desktop project](https://github.com/Isopleth-Labs/BhashaYantra)
+[Windows desktop edition](https://github.com/Isopleth-Labs/BhashaYantra) · [Architecture](docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)
+
+Founded by [@amitkumar-bit](https://github.com/amitkumar-bit) and published by [Isopleth Labs](https://github.com/Isopleth-Labs). See [project credits](AUTHORS.md) for maintenance and contributor attribution.
 
 ## Screenshots
 
@@ -35,6 +37,8 @@ npm run build
 npm run security:built
 ~~~
 
+The [publication checksums](https://github.com/Isopleth-Labs/BhashaYantra-Web/blob/29188941caaa4c27ab511bb5e08fb9e9444789b2/release/SHA256SUMS.txt) cover the initial public source snapshot.
+
 ## Contribute
 
 Use [issues](https://github.com/Isopleth-Labs/BhashaYantra-Web/issues/new/choose) for bugs, feature requests, accessibility and language improvements. Fork the repo and send a focused pull request for code or documentation changes. [Contribution guide](CONTRIBUTING.md)
@@ -45,4 +49,6 @@ Report security findings through the private channel in [SECURITY.md](SECURITY.m
 
 The original code listed in the licence inventory uses Apache-2.0. Workstation and backend files outside that scope retain their applicable terms. Branding, artwork, fonts, data and third-party components retain their applicable terms. [Licence scope](LICENSING.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Brand policy](TRADEMARKS.md)
 
-The official hosted service has separate release and acceptance controls. The [desktop project](https://github.com/Isopleth-Labs/BhashaYantra) is maintained in its own repository.
+## Windows desktop edition
+
+The [desktop repository](https://github.com/Isopleth-Labs/BhashaYantra) covers the Windows application, including Hindi typing, KrutiDev conversion, practice, and stenography. Use that repository for Windows-specific documentation and issues.
