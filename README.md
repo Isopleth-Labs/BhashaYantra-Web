@@ -14,9 +14,10 @@ These screenshots show V2 using local sample data. The [homepage screenshot](doc
 
 ## Run locally
 
-Use Node.js 22.13 or later and npm. Clone the repository and install from the two checked-in lockfiles.
+Use Node.js 22.13 or later and npm. Check the installed version first and upgrade Node.js if it is older, then clone the repository and install from the two checked-in lockfiles.
 
 ~~~sh
+node --version # expect v22.13.0 or later
 git clone https://github.com/Isopleth-Labs/BhashaYantra-Web.git
 cd BhashaYantra-Web
 node scripts/setup-local.mjs
@@ -25,7 +26,7 @@ npm run workstation:install
 npm run dev -- --port 5173
 ~~~
 
-Open [Arena](http://127.0.0.1:5173/play) for Solo and Training. The [Workstation development fixture](http://127.0.0.1:5174/workstation/?preview=1) uses synthetic data and works only in a development build on loopback. For authentication and licence integration, use a separate test backend with the [backend setup notes](backend/README.md) and the configuration names in [.env.example](.env.example).
+Open [Arena](http://127.0.0.1:5173/play) for Solo and Training. The [Workstation development fixture](http://127.0.0.1:5174/workstation/?preview=1) uses synthetic data and works only in a development build on loopback. For authentication and licence integration, use a separate test backend with the [backend setup notes](backend/README.md) and the configuration names in [.env.example](.env.example). The [first-run verification record](docs/first-run-verification.md) documents a clean-checkout pass on Debian 12, including the Node.js version check above.
 
 ## Verify the source
 
