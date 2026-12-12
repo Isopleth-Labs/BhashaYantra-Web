@@ -1,54 +1,75 @@
-# BhashaYantra Web · भाषायंत्र
+<div align="center">
+  <img src="public/bhashayantra-medallion.png" width="84" height="84" alt="BhashaYantra medallion">
+  <h1>BhashaYantra · <span lang="hi">भाषायंत्र</span></h1>
+  <p><strong>Type in your language. Work without barriers.</strong></p>
+  <p>Published by <a href="https://github.com/Isopleth-Labs">Isopleth Labs</a></p>
+  <p>
+    <a href="https://github.com/Isopleth-Labs/BhashaYantra-Web/actions/workflows/ci.yml?query=event%3Apull_request"><img src="https://github.com/Isopleth-Labs/BhashaYantra-Web/actions/workflows/ci.yml/badge.svg?event=pull_request" alt="Website checks for pull requests"></a>
+    <a href="https://github.com/Isopleth-Labs/BhashaYantra-Web/actions/workflows/github-code-scanning/codeql"><img src="https://github.com/Isopleth-Labs/BhashaYantra-Web/actions/workflows/github-code-scanning/codeql/badge.svg?branch=main" alt="CodeQL on main"></a>
+  </p>
+  <p>
+    <a href="#getting-started">Getting started</a> ·
+    <a href="#product-features">Features</a> ·
+    <a href="#language-support">Languages</a> ·
+    <a href="docs/ARCHITECTURE.md">Architecture</a> ·
+    <a href="CONTRIBUTING.md">Contribute</a> ·
+    <a href="ROADMAP.md">Roadmap</a>
+  </p>
+  <img src="docs/media/homepage-wide.png" width="1200" alt="BhashaYantra homepage with gold Devanagari artwork and the Workstation and Arena entry points">
+</div>
 
-BhashaYantra Web is a browser-based typing and document workstation for Indian languages. Practice in Arena, prepare for typing and stenography exams, convert between KrutiDev and Unicode, or work with documents and spreadsheets in Workstation.
+## Product features
 
-[Architecture](docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)
+BhashaYantra Web brings Indian-language typing, exam training, and document tools into one browser-based workstation.
 
-Founded by [@amitkumar-bit](https://github.com/amitkumar-bit) and published by [Isopleth Labs](https://github.com/Isopleth-Labs). See [project credits](AUTHORS.md) for maintenance and contributor attribution.
-
-## Screenshots
-
-| Arena typing practice | Workstation |
+| Arena | Workstation |
 | --- | --- |
-| ![Arena typing passage and timer](docs/media/arena.png) | ![Workstation editor and training navigation](docs/media/workstation.png) |
+| ![Arena practice with a live passage and timer](docs/media/arena.png) | ![Workstation document editor and training navigation](docs/media/workstation.png) |
+| Practice with 25 language–script packs and run timed typing tests. Arena processes input locally and stores practice activity in the browser. | Prepare for typing exams, practise stenography, convert between Unicode and KrutiDev, edit documents, and work with spreadsheets. Export documents as DOCX and spreadsheets as XLSX. |
 
-These screenshots show V2 using local sample data. The [homepage screenshot](docs/media/homepage-wide.png) shows the website artwork and main entry points.
+Screenshots show the V2 interface with sample data. The official hosted service remains on V1. V2 is in isolated hosted acceptance. See the [roadmap](ROADMAP.md) for the remaining checks and planned work.
 
-## Run locally
+## Getting started
 
-Use Node.js 22.13 or later and npm. Clone the repository and install from the two checked-in lockfiles.
+Use Node.js 22.13 or later and npm. Install from both checked-in lockfiles.
 
-~~~sh
+```sh
 git clone https://github.com/Isopleth-Labs/BhashaYantra-Web.git
 cd BhashaYantra-Web
 node scripts/setup-local.mjs
 npm ci
 npm run workstation:install
 npm run dev -- --port 5173
-~~~
+```
 
-Open [Arena](http://127.0.0.1:5173/play) for Solo and Training. The [Workstation development fixture](http://127.0.0.1:5174/workstation/?preview=1) uses synthetic data and works only in a development build on loopback. For authentication and licence integration, use a separate test backend with the [backend setup notes](backend/README.md) and the configuration names in [.env.example](.env.example).
+Open [Arena](http://127.0.0.1:5173/play) for Solo and Training or the [Workstation development fixture](http://127.0.0.1:5174/workstation/?preview=1) for local sample data. The fixture works only in a loopback development build. For authentication and licence integration, use an isolated test backend with the [backend setup notes](backend/README.md) and configuration names in [.env.example](.env.example).
 
-## Verify the source
-
-~~~sh
+```sh
 npm run check
 npm run build
 npm run security:built
-~~~
+```
 
 The [publication checksums](https://github.com/Isopleth-Labs/BhashaYantra-Web/blob/29188941caaa4c27ab511bb5e08fb9e9444789b2/release/SHA256SUMS.txt) cover the initial public source snapshot.
 
+## Language support
+
+Arena has 25 language–script packs, including Hindi in Devanagari, Tamil, Malayalam, Kannada, Punjabi in Gurmukhi, Urdu in Arabic script, and Santali in both Ol Chiki and Devanagari. Packs provide practice content. Keyboard layouts and input methods depend on the device and the selected mode.
+
+See the [full catalogue](app/play/linguistics/catalogue.ts), [corpus and licence notices](public/arena-corpus/v1/NOTICE.txt), and [language contribution guide](CONTRIBUTING.md#language-and-input-methods).
+
+## Architecture and security
+
+The website and Arena use React and TypeScript with Vinext and Vite. Workstation is a separate Vite application served on the same origin. Supabase Auth, PostgreSQL policies, and Edge Functions enforce account access, licence entitlements, and registered installation limits on the server. [Architecture](docs/ARCHITECTURE.md) · [Backend setup](backend/README.md)
+
+Report vulnerabilities through [GitHub private vulnerability reporting](https://github.com/Isopleth-Labs/BhashaYantra-Web/security/advisories/new). For other reports use the [issue forms](https://github.com/Isopleth-Labs/BhashaYantra-Web/issues/new/choose). [Security policy](SECURITY.md) · [Product support](SUPPORT.md)
+
 ## Contribute
 
-Use [issues](https://github.com/Isopleth-Labs/BhashaYantra-Web/issues/new/choose) for bugs, feature requests, accessibility and language improvements. Fork the repo and send a focused pull request for code or documentation changes. [Contribution guide](CONTRIBUTING.md)
+Developers, translators, language experts, and designers can start with the [contributor tasks](docs/CONTRIBUTOR_TASKS.md) or the [contribution guide](CONTRIBUTING.md).
 
-Report security findings through the private channel in [SECURITY.md](SECURITY.md).
+[@amitkumar-bit](https://github.com/amitkumar-bit) founded BhashaYantra and maintains the web project. See [project credits](AUTHORS.md) for contributor attribution.
 
 ## Licensing
 
-The original code listed in the licence inventory uses Apache-2.0. Workstation and backend files outside that scope retain their applicable terms. Branding, artwork, fonts, data and third-party components retain their applicable terms. [Licence scope](LICENSING.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Brand policy](TRADEMARKS.md)
-
-## Windows desktop edition
-
-The Windows application is maintained separately. This repository is the public home for BhashaYantra Web. For account, licence, and Windows support, see [Support](SUPPORT.md).
+Apache-2.0 covers the original source identified in the [path-level licence inventory](licence-inventory.json). Workstation and backend source outside that scope, and independently licensed code, fonts, data, and artwork, retain their applicable terms. The brand has a separate usage policy. [Licence scope](LICENSING.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Brand policy](TRADEMARKS.md)
