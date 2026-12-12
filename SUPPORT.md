@@ -1,7 +1,6 @@
 # Support
 
-- Use the [live support page](https://bhashayantra.isoplethlabs.workers.dev/support) for account access, licence, device and billing questions.
-- For Windows-specific help, [email Isopleth Labs support](mailto:isoplethlabs@gmail.com).
+- [Email Isopleth Labs support](mailto:isoplethlabs@gmail.com) for account access, licence, device, billing, or Windows-specific questions.
 - Use repository issues for reproducible source defects, language corrections, accessibility and documentation feedback.
 - Use [private security reporting](SECURITY.md) for vulnerabilities and sensitive information.
 
