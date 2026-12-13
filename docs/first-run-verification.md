@@ -1,6 +1,6 @@
 # First-run guide verification
 
-This record verifies the local setup in [README.md](../README.md#run-locally)
+This record verifies the local setup in [README.md](../README.md#getting-started)
 on one operating system with a clean checkout. It uses synthetic text only.
 No backend, hosted setting, dependency version, or authentication rule was
 changed for this check.
