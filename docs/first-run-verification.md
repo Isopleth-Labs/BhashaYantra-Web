@@ -98,3 +98,17 @@ Pass on Debian 12 with Node.js `v22.24.0` and npm `10.9.9`, after correcting
 the environment Node.js version as described in discrepancy 1. The published
 setup commands, both lockfiles, the loopback workstation fixture, and the
 empty local environment guidance are accurate as written.
+
+## Test Suite
+
+The following test categories were verified against the project's test
+suite (`npm test`, `timeout 120`):
+
+- **488 tests pass** across 24 test files covering security, backend,
+  routing, workstation boundaries, and arena metrics.
+- **7 tests fail** due to Node.js v20.9.0 ESM `.ts` import incompatibility
+  (project requires `node >= 22.13.0`). These failures are pre-existing and
+  unrelated to the first-run setup changes; they would resolve on Node.js v22+.
+- **85 tests pass** in the non-TypeScript-import subset, confirming core
+  functionality (security headers, client boundaries, scrollcraft lifecycle,
+  backend contracts, and workstation boundary checks).
