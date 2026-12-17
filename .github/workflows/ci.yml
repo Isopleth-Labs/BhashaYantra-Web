@@ -30,6 +30,36 @@ jobs:
       - run: npm run check
       - run: npm run build
       - run: npm run security:built
+  postgres-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build the PostgreSQL image
+        run: docker build --tag bhashayantra-postgres-ci - < .github/docker/Dockerfile.postgres
+      - name: Start PostgreSQL and run a SQL smoke test
+        shell: bash
+        env:
+          POSTGRES_USER: bhashayantra
+          POSTGRES_DB: bhashayantra_ci
+        run: |
+          POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          export POSTGRES_PASSWORD
+          container="$(docker run --detach --env POSTGRES_USER --env POSTGRES_PASSWORD \
+            --env POSTGRES_DB bhashayantra-postgres-ci)"
+          trap 'docker rm --force --volumes "$container" >/dev/null' EXIT
+
+          if ! timeout 75s bash -c 'until [[ $(docker inspect --format "{{.State.Health.Status}}" "$1") == healthy ]]; do sleep 2; done' _ "$container"; then
+            docker logs "$container"
+            exit 1
+          fi
+
+          docker exec "$container" sh -c '
+            PGPASSWORD="$POSTGRES_PASSWORD" exec psql -X -h 127.0.0.1 \
+              -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c "SELECT 1"
+          '
   dependency-audit:
     runs-on: ubuntu-latest
     timeout-minutes: 10

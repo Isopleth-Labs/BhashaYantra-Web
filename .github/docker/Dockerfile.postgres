@@ -1,0 +1,4 @@
+FROM postgres:17-bookworm
+
+HEALTHCHECK --interval=2s --timeout=3s --start-period=5s --retries=30 \
+  CMD pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"
