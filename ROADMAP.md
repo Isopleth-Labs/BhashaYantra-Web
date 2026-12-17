@@ -1,8 +1,19 @@
 # Roadmap
 
-1. Clear source, licensing and redistribution for the V2.0 Prime source candidate.
-2. Verify a private hosted beta, its Free-plan budget, its security headers and authorized Workstation admission.
-3. Review language packs with native speakers and test native IMEs, physical keyboards, Android input and spoken assistive technology.
-4. Run a separately authorized unranked multiplayer pilot after verifying server authorization and Realtime capacity.
+## Available in the public source
 
-Current physical, editorial and hosted checks remain tracked separately from local automated acceptance.
+- Arena solo practice and timed tests with 25 language–script packs.
+- Workstation typing and examination practice, stenography, Unicode and KrutiDev conversion, document editing, spreadsheet workflows, and DOCX and XLSX export.
+- Server-side account, licence, and registered installation checks for hosted Workstation.
+
+## V2 hosted acceptance
+
+V1 remains the production website. V2 is deployed to an isolated acceptance environment. Password sign-in and server-side account, licence, and installation checks have been exercised there. Live OTP inbox delivery and replay rejection using a delivered code remain pending.
+
+## Planned
+
+- Review practice content with native speakers and document the scope of each language–script pack.
+- Verify native input methods, mobile keyboards, and assistive technology with physical devices.
+- Evaluate an unranked multiplayer pilot after server-side authorization, fairness, and capacity checks. Live multiplayer is disabled in the acceptance environment.
+
+[Contributor tasks](docs/CONTRIBUTOR_TASKS.md) · [Release history](https://github.com/Isopleth-Labs/BhashaYantra-Web/releases)

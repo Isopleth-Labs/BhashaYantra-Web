@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/Isopleth-Labs/BhashaYantra-Web/security/advisories/new
     about: Send security findings directly to the maintainers.
   - name: Account and licence support
-    url: https://bhashayantra.isoplethlabs.workers.dev/support
+    url: https://github.com/Isopleth-Labs/BhashaYantra-Web/blob/main/SUPPORT.md
     about: Use support for account, payment, licence and device questions.
