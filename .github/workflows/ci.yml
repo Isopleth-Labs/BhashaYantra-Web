@@ -9,7 +9,7 @@ concurrency:
   group: website-checks-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  source-and-build:
+  source-checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -20,19 +20,27 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            experiences/workstation/package-lock.json
       - run: node --test scripts/repository-safety.test.mjs
       - run: node scripts/repository-safety.mjs --tracked
       - run: node scripts/setup-local.mjs
       - run: npm ci
       - run: npm run workstation:install
+      # npm ci removes node_modules, so restore ESLint results after install.
+      - name: Restore ESLint results
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: node_modules/.cache/eslint/
+          key: eslint-${{ runner.os }}-${{ runner.arch }}-node22-${{ hashFiles('package.json', 'package-lock.json', 'experiences/workstation/package-lock.json', 'eslint.config.mjs', '**/tsconfig.json', 'next.config.ts', 'app/**/page.*', 'pages/**') }}-${{ github.sha }}
+          restore-keys: |
+            eslint-${{ runner.os }}-${{ runner.arch }}-node22-${{ hashFiles('package.json', 'package-lock.json', 'experiences/workstation/package-lock.json', 'eslint.config.mjs', '**/tsconfig.json', 'next.config.ts', 'app/**/page.*', 'pages/**') }}-
       # Includes isolated backend types, source integrity and mocked handler tests.
-      # Never links/deploys or runs migrations against the hosted project.
       - run: npm run check
-      - run: npm run build
-      - run: npm run security:built
-  dependency-audit:
+  production-build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -41,12 +49,47 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            experiences/workstation/package-lock.json
+      - run: node scripts/setup-local.mjs
       - run: npm ci
-      - run: npm audit --audit-level=low
-      - run: npm audit --omit=dev --audit-level=low
       - run: npm run workstation:install
-      - run: npm audit --prefix experiences/workstation --audit-level=low
-      - run: npm audit --prefix experiences/workstation --omit=dev --audit-level=low
+      - run: npm run build
+      - run: npm run security:built
+  # Preserve the required check name used by the branch rules.
+  source-and-build:
+    needs: [source-checks, production-build]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require source checks and production build
+        shell: bash
+        env:
+          SOURCE_RESULT: ${{ needs.source-checks.result }}
+          BUILD_RESULT: ${{ needs.production-build.result }}
+        run: |
+          printf 'Source checks: %s\nProduction build: %s\n' "$SOURCE_RESULT" "$BUILD_RESULT"
+          [[ "$SOURCE_RESULT" == success && "$BUILD_RESULT" == success ]]
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        id: node
+        with:
+          node-version: 22
+      - run: npm audit --package-lock-only --audit-level=low
+      - if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        run: npm audit --package-lock-only --omit=dev --audit-level=low
+      - if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        run: npm audit --prefix experiences/workstation --package-lock-only --audit-level=low
+      - if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        run: npm audit --prefix experiences/workstation --package-lock-only --omit=dev --audit-level=low
   secret-scan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
