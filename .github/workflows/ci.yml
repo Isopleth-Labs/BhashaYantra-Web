@@ -94,9 +94,18 @@ jobs:
           key: eslint-${{ runner.os }}-${{ runner.arch }}-node22-${{ hashFiles('package.json', 'package-lock.json', 'experiences/workstation/package-lock.json', 'eslint.config.mjs', '**/tsconfig.json', 'next.config.ts', 'app/**/page.*', 'pages/**') }}-${{ github.sha }}
           restore-keys: |
             eslint-${{ runner.os }}-${{ runner.arch }}-node22-${{ hashFiles('package.json', 'package-lock.json', 'experiences/workstation/package-lock.json', 'eslint.config.mjs', '**/tsconfig.json', 'next.config.ts', 'app/**/page.*', 'pages/**') }}-
-      # Includes isolated backend types, source integrity and mocked handler tests.
-      - if: ${{ needs.change-scope.outputs.lightweight != 'true' }}
-        run: npm run check
+      # Keep the same checks as npm run check, with CI-only ESLint caching.
+      - name: Run source checks
+        if: ${{ needs.change-scope.outputs.lightweight != 'true' }}
+        shell: bash
+        run: |
+          npm run typecheck
+          npm run lint -- --cache --cache-strategy content --cache-location node_modules/.cache/eslint/
+          npm test
+          npm run backend:check
+          node scripts/repository-safety.mjs
+          npm run security:client
+          npm run workstation:check
   production-build:
     needs: change-scope
     if: ${{ needs.change-scope.outputs.lightweight != 'true' }}

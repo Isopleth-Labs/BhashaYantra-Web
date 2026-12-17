@@ -16,7 +16,7 @@
     "workstation:build": "node scripts/workstation-boundary.mjs && npm run build --prefix experiences/workstation && node scripts/stage-workstation.mjs && node scripts/workstation-boundary.mjs --built",
     "build": "npm run workstation:build && vinext build",
     "start": "vite preview --host 127.0.0.1 --strictPort",
-    "lint": "eslint . --ignore-pattern dist --ignore-pattern .next --max-warnings 0 --cache --cache-strategy content --cache-location node_modules/.cache/eslint/",
+    "lint": "eslint . --ignore-pattern dist --ignore-pattern .next --max-warnings 0",
     "typecheck": "tsc --noEmit",
     "test": "node --test scripts/repository-safety.test.mjs scripts/client-boundary.test.mjs scripts/contact-draft.test.mjs scripts/security-headers.test.mjs scripts/scrollcraft-lifecycle.test.mjs scripts/next-lint-regression.test.mjs scripts/dynamic-import-regression.test.mjs scripts/focus-preview.test.mjs scripts/focus-workspace.test.mjs scripts/workstation-boundary.test.mjs scripts/typing-engine.test.mjs scripts/typing-storage.test.mjs scripts/arena-corpus.test.mjs scripts/arena-training.test.mjs scripts/arena-race-text.test.mjs scripts/arena-result-data.test.mjs scripts/arena-absolute.test.mjs scripts/backend-contract.test.mjs scripts/backend-boundary.test.mjs",
     "check": "npm run typecheck && npm run lint && npm test && npm run backend:check && node scripts/repository-safety.mjs && npm run security:client && npm run workstation:check",
@@ -56,7 +56,7 @@
     "tailwindcss": "4.2.1",
     "typescript": "5.9.3",
     "vinext": "1.0.0",
-    "vite": "8.2.6",
+    "vite": "8.2.4",
     "vite-plugin-dynamic-import": "file:vendor/vite-plugin-dynamic-import",
     "wrangler": "4.154.0"
   },
