@@ -51,10 +51,14 @@ jobs:
             --env POSTGRES_DB bhashayantra-postgres-ci)"
           trap 'docker rm --force --volumes "$container" >/dev/null' EXIT
 
-          if ! timeout 75s bash -c 'until [[ $(docker inspect --format "{{.State.Health.Status}}" "$1") == healthy ]]; do sleep 2; done' _ "$container"; then
-            docker logs "$container"
-            exit 1
-          fi
+          deadline=$((SECONDS + 75))
+          until [[ $(docker inspect --format '{{.State.Health.Status}}' "$container") == healthy ]]; do
+            if (( SECONDS >= deadline )); then
+              docker logs "$container"
+              exit 1
+            fi
+            sleep 2
+          done
 
           docker exec "$container" sh -c '
             PGPASSWORD="$POSTGRES_PASSWORD" exec psql -X -h 127.0.0.1 \
