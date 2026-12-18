@@ -16,7 +16,7 @@ export const metadata: Metadata = {
   description: 'A Windows-first Indian language typing, exam practice, stenography and multilingual skill platform by Isopleth Labs.',
   applicationName: 'BhashaYantra',
   keywords: ['Hindi typing', 'English typing', 'KrutiDev', 'typing test', 'stenography', 'multilingual typing'],
-  icons: { icon: '/bhashayantra-medallion.png', apple: '/bhashayantra-medallion.png' },
+  icons: { icon: '/bhashayantra-medallion-64.png', apple: '/bhashayantra-medallion.lossless.webp' },
   openGraph: {
     title: 'BhashaYantra - Type. Learn. Compete.',
     description: 'Professional typing, multilingual speed practice and keyboard-powered learning from Isopleth Labs.',

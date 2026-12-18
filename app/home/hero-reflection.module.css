@@ -1,0 +1,18 @@
+/* Original laptop glass. Keep it as the fallback without mask support. */
+.reflection {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+  background: linear-gradient(115deg, #d39d4b14, transparent 34%, #ffefcc0a 54%, transparent 74%);
+}
+
+/* Keep the gold fade and the white peak at the same stops. The mask
+   supplies the trailing fade, so each raster operation has two stops. */
+@supports (mask-image: linear-gradient(black, transparent)) {
+  .reflection {
+    background:
+      linear-gradient(115deg, #d39d4b14, transparent 34%),
+      linear-gradient(115deg, transparent 34%, #ffefcc0a 54%);
+    mask-image: linear-gradient(115deg, black 54%, transparent 74%);
+  }
+}
