@@ -150,8 +150,10 @@ export async function auditFiles(root, files, staged = false) {
     await assertSafeFile(root, p);
     const ext = path.extname(p).toLowerCase();
     const reviewedBackendText = isReviewedBackendPath(p) && ['.sql', '.toml'].includes(ext);
-    const reviewedExtensionlessText = p === 'public/_headers' || p === '.github/CODEOWNERS' || path.basename(p) === '.gitattributes';
-    if (!binaryExtensions.has(ext) && !textExtensions.has(ext) && !reviewedBackendText && !rootFiles.includes(p) && !reviewedExtensionlessText) {
+    const basename = path.posix.basename(p);
+    const reviewedSpecialText = p === 'public/_headers' || p === '.github/CODEOWNERS' || basename === '.gitattributes'
+      || /^(?:Dockerfile(?:\.[\w.-]+)?|[\w.-]+\.Dockerfile|[\w.-]*\.dockerignore)$/.test(basename);
+    if (!binaryExtensions.has(ext) && !textExtensions.has(ext) && !reviewedBackendText && !rootFiles.includes(p) && !reviewedSpecialText) {
       findings.push({ path: p, category: 'unreviewed-file-type' }); continue;
     }
     const content = staged
