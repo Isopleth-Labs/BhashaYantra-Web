@@ -3,7 +3,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { CinematicHeading } from './cinematic-type';
 import { plans } from './data';
-import { PricingScene } from './pricing-scene';
+import { DeferredScene } from './deferred-scene';
 import styles from './pricing.module.css';
 
 const included = ['Typing, practice and test tools', 'One registered Windows device', 'One named individual'] as const;
@@ -11,7 +11,7 @@ const included = ['Typing, practice and test tools', 'One registered Windows dev
 export function Pricing() {
   return (
     <section id="plans" data-section="plans" aria-labelledby="pricing-title" className={styles.section}>
-      <PricingScene className={styles.container}>
+      <DeferredScene scene="pricing" className={styles.container}>
         <div data-pricing-intro className={styles.intro}>
           <figure className={styles.keeperStage} aria-hidden="true">
             <div data-pricing-keeper className={styles.keeperArrival}>
@@ -93,7 +93,7 @@ export function Pricing() {
           <span>Digital delivery only</span>
           <span>Support by Isopleth Labs</span>
         </div>
-      </PricingScene>
+      </DeferredScene>
     </section>
   );
 }
