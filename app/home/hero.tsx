@@ -78,11 +78,12 @@ export function Hero() {
           </div>
           <LaptopStage progress={scrollYProgress} visualProgress={scrollYProgress} rotateX={rotateX} rotateY={rotateY} />
           <motion.div style={{ opacity: ctaOpacity, visibility: ctaVisibility }} initial={{ y: 22 }} animate={{ y: 0 }} transition={{ duration: 0.9, delay: 0.42, ease: [0.16, 1, 0.3, 1] }} className="absolute inset-x-4 bottom-[clamp(.75rem,2.2vh,1.5rem)] z-30 flex flex-col items-center justify-center gap-3 sm:flex-row sm:gap-4 motion-reduce:!transform-none">
-            <Link href="/workspace" className={`${ctaStyles.button} ${ctaStyles.primary}`}>
+            {/* Workstation needs its own document CSP and microphone policy. */}
+            <a href="/workspace" className={`${ctaStyles.button} ${ctaStyles.primary}`}>
               <AppWindow size={18} aria-hidden="true" />
               <span>Open Workstation</span>
               <ArrowRight size={18} aria-hidden="true" />
-            </Link>
+            </a>
             <Link href="/play" className={`${ctaStyles.button} ${ctaStyles.secondary}`}>
               <Keyboard size={18} aria-hidden="true" />
               <span>Start Typing</span>
