@@ -72,6 +72,23 @@ test('library discovery matches script, language, locale and actual input method
   assert.deepEqual(searchLanguagePacks('InScript Tamil'),[]);
 });
 
+test('en-Latn review pins displayed labels, corrected short prompt and provenance', async () => {
+  const meta = languagePacks.find(pack => pack.id === 'en-Latn');
+  assert.deepEqual([meta.label, meta.script, meta.direction, meta.locale],
+    ['English', 'Latin', 'ltr', 'en-Latn']);
+  assert.deepEqual(searchLanguagePacks('Latin English').map(pack => pack.id), ['en-Latn']);
+  const data = JSON.parse(await readFile(new URL('../public/arena-corpus/v1/en-Latn.json', import.meta.url), 'utf8'));
+  const pack = decodeLanguagePack(meta, data);
+  assert.equal(pack.provenance.source, 'XorQA-IN');
+  assert.equal(pack.provenance.license, 'MIT');
+  assert.equal(pack.provenance.attribution, '/arena-corpus/v1/NOTICE.txt');
+  assert.ok(pack.sentences.includes('Which is the oldest Indian language?'));
+  assert.equal(pack.sentences.includes('Which is the oldest of Indian language?'), false);
+  assert.ok(selectPackMaterial(pack, { kind: 'sentences', sentenceLength: 'short' })
+    .includes('Which is the oldest Indian language?'));
+  assert.equal(pack.entries.find(entry => entry.form === 'of').count, 373);
+});
+
 test('decoded corpus cannot supply unrecognised provenance or bidi overrides', async () => {
   const data = JSON.parse(await readFile(new URL('../public/arena-corpus/v1/en-Latn.json',import.meta.url),'utf8'));
   const meta = languagePacks.find(pack => pack.id === data.id);

@@ -75,7 +75,12 @@ async function compilePack(meta) {
   const length = s => [...grapheme.segment(s)].length;
   const sentences = new Set();
   const counts = new Map();
-  const candidates = new Set((await sourceSentences(meta)).filter(s=>typeof s==='string').map(s=>s.normalize('NFC').trim().replace(/\s+/gu,' ')));
+  // One documented grammar correction; see docs/arena-pack-review-en-Latn.md.
+  const corrections = meta.id === 'en-Latn' ? new Map([['Which is the oldest of Indian language?','Which is the oldest Indian language?']]) : new Map();
+  const candidates = new Set((await sourceSentences(meta)).filter(s=>typeof s==='string').map(s=>{
+    const normalized = s.normalize('NFC').trim().replace(/\s+/gu,' ');
+    return corrections.get(normalized) ?? normalized;
+  }));
   for (const line of candidates) {
     const letters = [...line].filter(c=>/\p{L}/u.test(c));
     if (line.length < 15 || line.length > 420 || letters.length < 5 || letters.filter(c=>expected.test(c)).length / letters.length < .9 ||
@@ -151,7 +156,7 @@ await writeFile(join(target,'NOTICE.txt'),[
  'These five files are available in source form as the readable JSON served at this path under the Mozilla Public License, v. 2.0. See LICENSE-MPL-2.0.txt or https://mozilla.org/MPL/2.0/.',
  'Original sources and contributor history: https://github.com/LibreOffice/translations/tree/4da4dc188299c9535a0170adc9a00a3bc693fd60/source/',
  'Per-component licence: https://translations.documentfoundation.org/api/components/libo_ui-master/svtoolsmessages/',
- 'Changes: NFC, whitespace normalization, filtering, word segmentation, frequency counting and subset selection. English/Hindi practice tags and examples are project-authored.',
+ 'Changes: NFC, whitespace normalization, filtering, word segmentation, frequency counting, subset selection and one grammar correction in en-Latn (see docs/arena-pack-review-en-Latn.md). English/Hindi practice tags and examples are project-authored.',
  'Source filenames and SHA-256 digests are available alongside these files in sources.json. No upstream endorsement is implied.',''
 ].join('\n'));
 await writeFile(join(target,'sources.json'),JSON.stringify(Object.fromEntries([...rawHashes].sort((a,b)=>binaryCompare(a[0],b[0]))),null,2)+'\n');
