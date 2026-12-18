@@ -1,11 +1,11 @@
 'use client';
 
-import { LiquidFormBackground } from '@designcodeio/threeui/components/LiquidFormBackground';
 import { AppWindow, ArrowRight, BracketsCurly, FileText, GraduationCap, Keyboard, Timer, Translate, UserFocus, WindowsLogo } from '@phosphor-icons/react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { motion, useMotionValue, useReducedMotion, useScroll, useSpring, useTransform, type MotionStyle, type MotionValue } from 'motion/react';
 import { useRef, useState } from 'react';
+import { DeferredHeroWebgl } from './deferred-hero-webgl';
 import ctaStyles from './hero-cta.module.css';
 import railStyles from './hero-rails.module.css';
 
@@ -42,7 +42,7 @@ type HeroCopyStyles = Record<(typeof heroRailStates)[number]['key'], MotionStyle
 
 const mantra = 'भाषा  लिपि  अक्षर  शब्द  वाक्य  विचार  अभिव्यक्ति';
 
-function CinematicAtmosphere({ progress }: { progress: MotionValue<number> }) {
+function CinematicAtmosphere({ progress, reduceMotion }: { progress: MotionValue<number>; reduceMotion: boolean | null }) {
   const ornamentScale = useTransform(progress, [0, 1], [1.02, 1.16]);
   const ornamentRotate = useTransform(progress, [0, 1], [-1.5, 2]);
   const glowY = useTransform(progress, [0, 1], ['12%', '-5%']);
@@ -51,7 +51,7 @@ function CinematicAtmosphere({ progress }: { progress: MotionValue<number> }) {
 
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-      <LiquidFormBackground speed={0.15} morph={0.82} noiseScale={0.64} mouseAmount={0.07} metal={0.76} camera={7.2} tintHue={31} tintAmount={0.28} className="absolute -inset-[8%] size-[116%] opacity-[0.22] saturate-[.72]" />
+      {!reduceMotion && <DeferredHeroWebgl />}
       <motion.div style={{ scale: ornamentScale, rotate: ornamentRotate }} className="absolute inset-[-4%] origin-center">
         <Image src="/hero-ornament-v3.png" alt="" fill priority unoptimized sizes="100vw" className="object-fill opacity-[0.32] contrast-[1.18] saturate-[.78]" />
       </motion.div>
@@ -177,7 +177,7 @@ export function Hero() {
   return (
     <section ref={sectionRef} id="main-content" data-section="top" onPointerMove={handlePointerMove} onPointerLeave={() => { pointerX.set(0); pointerY.set(0); }} className="relative h-[164dvh] bg-[#060604]">
       <div className="sticky top-0 h-[100dvh] overflow-hidden">
-        <CinematicAtmosphere progress={scrollYProgress} />
+        <CinematicAtmosphere progress={scrollYProgress} reduceMotion={reduceMotion} />
         <div className="absolute inset-x-0 top-[clamp(6.5rem,9.6vh,8rem)] z-20 px-4">
           <div className="mx-auto grid w-full max-w-[1120px] text-center">
             <motion.div style={{ ...copyStyles.intro, y: introCopyY }} className="[grid-area:1/1] grid justify-items-center motion-reduce:!visible motion-reduce:!opacity-100 motion-reduce:!transform-none">

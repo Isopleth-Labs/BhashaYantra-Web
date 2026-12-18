@@ -176,6 +176,20 @@ test('reviewed SQL and TOML remain text-scanned while unreviewed backend files f
     ['supabase-secret-key', 'local-only-file', 'local-only-file']);
   assert.ok(!JSON.stringify(report).includes(fake));
 });
+test('Docker definitions and ignore files remain subject to source safety checks', async t => {
+  const temp = await ignoreFixture(t);
+  const paths = ['Dockerfile', 'Dockerfile.ci', 'service.Dockerfile', '.dockerignore', 'Dockerfile.ci.dockerignore'];
+  for (const name of paths) await writeFile(path.join(temp, name), '# Synthetic container fixture');
+  const fake = ['sb', 'secret', 'synthetic'.padEnd(32, 'x')].join('_');
+  await writeFile(path.join(temp, 'Dockerfile.ci'), `# ${fake}`);
+  const report = await auditFiles(temp, [...paths, 'backend/Dockerfile']);
+  assert.deepEqual(report.findings.map(item => [item.path, item.category]), [
+    ['Dockerfile.ci', 'supabase-secret-key'],
+    ['backend/Dockerfile', 'local-only-file'],
+  ]);
+  assert.ok(!JSON.stringify(report).includes(fake));
+});
+
 test('find synthetic secrets without returning their values', () => {
   const fake = ['gh' + 'p_' + 'a'.repeat(36), 'sk-' + 'a'.repeat(32),
     'AK' + 'IA' + 'A'.repeat(16), 'password=' + JSON.stringify('x'.repeat(24))];
