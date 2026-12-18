@@ -13,7 +13,7 @@ const devanagari = Noto_Serif_Devanagari({ variable: '--font-devanagari', subset
 
 export const metadata: Metadata = {
   title: 'BhashaYantra - Type. Learn. Compete.',
-  description: 'A Windows-first Indian language typing, exam practice, stenography and multilingual skill platform by Isopleth Labs.',
+  description: 'A browser-based Indian language typing, exam practice, stenography and multilingual skill platform by Isopleth Labs.',
   applicationName: 'BhashaYantra',
   keywords: ['Hindi typing', 'English typing', 'KrutiDev', 'typing test', 'stenography', 'multilingual typing'],
   icons: { icon: '/bhashayantra-medallion-64.png', apple: '/bhashayantra-medallion.lossless.webp' },

@@ -21,7 +21,7 @@ export const productPlans = [
     name: 'Individual Pro',
     price: '₹799',
     period: '1 year',
-    description: 'Long-term personal access to the complete Windows workstation.',
+    description: 'Long-term personal access to the complete browser Workstation.',
   },
 ] as const;
 
