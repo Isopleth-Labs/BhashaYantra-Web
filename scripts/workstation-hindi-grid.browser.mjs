@@ -74,3 +74,40 @@ test('Hindi character browser fits its panel and preserves keyboard input', asyn
   assert.ok((await source.inputValue()).includes('1'));
   assert.ok(await page.locator('.workspace').evaluate(el => el.scrollWidth === el.clientWidth));
 });
+
+test('short touch screens keep the first typing line clear of the sticky toolbar', async t => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    hasTouch: true, isMobile: true, viewport: { width: 568, height: 320 }, reducedMotion: 'reduce',
+  });
+  await page.route('**/*', route => new URL(route.request().url()).origin === origin
+    ? route.continue() : route.abort());
+  await page.goto(origin + '/workstation/?preview=1', { waitUntil: 'networkidle' });
+  const source = page.locator('#typing-source');
+  const toolbar = page.locator('.workspace-topbar');
+  await source.waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  await source.evaluate(el => {
+    el.blur();
+    el.scrollIntoView({ block: 'center', behavior: 'instant' });
+  });
+  const sticky = () => toolbar.evaluate(el => getComputedStyle(el).position);
+  assert.equal(await sticky(), 'sticky');
+  await source.tap();
+  // Simulate reduced space only. A physical software keyboard is a separate check.
+  await page.setViewportSize({ width: 568, height: 170 });
+  await page.keyboard.insertText('नमस्ते');
+  assert.equal(await source.inputValue(), 'नमस्ते');
+  assert.ok(await source.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    const css = getComputedStyle(el);
+    const y = box.top + parseFloat(css.paddingTop) + parseFloat(css.fontSize) / 2;
+    return document.activeElement === el && document.elementFromPoint(box.left + 30, y) === el;
+  }), 'the toolbar covers the first line');
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await sticky(), 'sticky');
+  await page.setViewportSize({ width: 568, height: 320 });
+  await source.blur();
+  assert.equal(await sticky(), 'sticky');
+});
