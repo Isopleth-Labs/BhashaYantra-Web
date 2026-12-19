@@ -34,8 +34,11 @@ export function DeferredScene({ scene, className, children }: {
       stop();
       if (!motion.matches) return;
       const current = generation;
+      let started = false;
 
       const mount = async () => {
+        if (started || generation !== current) return;
+        started = true;
         observer?.disconnect();
         try {
           const { mountScene } = await loadScene[scene]();

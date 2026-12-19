@@ -956,6 +956,12 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* Chapters have explicit heights. Skip offscreen paint until the reel
+     takes over, then release containment for its fixed-position stages. */
+  .story:not([data-motion]) .chapter {
+    content-visibility: auto;
+  }
+
   .story[data-motion='reel'] .stage {
     position: fixed;
     inset: 0;
@@ -1077,4 +1083,45 @@
     transform: none !important;
   }
 
+}
+
+@media (min-width: 900px) and (prefers-reduced-motion: no-preference) {
+  /* The color transform is constant. Apply it once to the clipped plane,
+     leaving the screenshot free to scale without a second filtered surface. */
+  .story[data-motion='reel'] .aperture {
+    filter: brightness(1.045) saturate(0.96) contrast(1.045);
+    will-change: transform, clip-path, filter;
+  }
+
+  .story[data-motion='reel'] .screen img {
+    /* Keep the image sampling plane independent of the animated crop.
+       Only the aperture applies color. */
+    filter: none;
+    will-change: transform, filter;
+  }
+
+  /* Once Office leaves the fixed reel, its image has finished scaling.
+     Keep its transform layer while the rounded screen scrolls offstage. */
+  .story[data-reel-released='true'] .chapter[data-mode='office'] .screen img {
+    will-change: transform;
+  }
+
+  /* The static grain is clipped by the atmosphere. Anchor the 180px tile
+     at the old -12% edge without allocating the 124% overscan surface.
+     CSS background percentages are relative to the box minus one tile. */
+  .story[data-motion='reel'] .filmGrain {
+    inset: 0;
+    background-position: calc(-12% - 21.6px) calc(-12% - 21.6px);
+  }
+
+  /* The rounded aperture already clips the scaling image. Avoid a second
+     rounded clip around the frame and keep its highlights out of that crop. */
+  .story[data-motion='reel'] .screen {
+    overflow: visible;
+  }
+
+  .story[data-motion='reel'] .screen::before,
+  .story[data-motion='reel'] .screen::after {
+    will-change: transform;
+  }
 }

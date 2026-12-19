@@ -45,11 +45,15 @@ export function installChapterSnapping(locomotive: LocomotiveScroll) {
       const top = rect.top + scrollY;
       const progress = Number(section.dataset.chapterSnap ?? 0.62);
       const y = Math.round(top + Math.max(0, rect.height - stageHeight) * progress);
-      section.dataset.snapY = String(y);
       return { id: section.id, y, top };
     });
     const plans = document.getElementById('plans');
     exitY = plans ? Math.round(plans.getBoundingClientRect().top + scrollY - 84) : stops.at(-1)!.y + innerHeight;
+    // Publish snap positions only after all layout reads, and only when changed.
+    stops.forEach(({ y }, index) => {
+      const data = sections[index].dataset;
+      if (data.snapY !== String(y)) data.snapY = String(y);
+    });
   };
 
   const resetGesture = () => {
@@ -277,6 +281,14 @@ export function installChapterSnapping(locomotive: LocomotiveScroll) {
     event.preventDefault();
     noteInput();
     resetGesture();
+    // Plans uses the live section offset, independent of all six chapter stops.
+    // Read once before changing the fragment, even mid-transition.
+    if (id === 'plans') {
+      exitY = Math.round(target.getBoundingClientRect().top + scrollY - 84);
+      history.pushState(null, '', url.hash);
+      goTo(exitY, id);
+      return;
+    }
     measure();
     history.pushState(null, '', url.hash);
     const stop = stops.find(item => item.id === id);
