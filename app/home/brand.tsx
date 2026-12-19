@@ -9,7 +9,7 @@ export function Brand({ compact = false }: { compact?: boolean }) {
       className="group flex min-w-0 items-center gap-3.5 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-[#e4b566] focus-visible:ring-offset-4 focus-visible:ring-offset-[#0c0c0a]"
     >
       <span className={`${compact ? 'size-11' : 'size-12'} relative shrink-0 drop-shadow-[0_10px_18px_rgba(0,0,0,.45)]`}>
-        <Image src="/bhashayantra-medallion.png" alt="" fill sizes={compact ? '44px' : '48px'} className="object-contain transition-transform duration-300 motion-safe:group-hover:-translate-y-0.5 motion-safe:group-hover:scale-[1.035] motion-reduce:transition-none" />
+        <Image unoptimized src="/bhashayantra-medallion.lossless.webp" alt="" fill sizes={compact ? '44px' : '48px'} className="object-contain transition-transform duration-300 motion-safe:group-hover:-translate-y-0.5 motion-safe:group-hover:scale-[1.035] motion-reduce:transition-none" />
       </span>
       <span className="grid min-w-0">
         <strong className={`${compact ? 'text-[clamp(1.375rem,1.55vw,1.625rem)]' : '!font-[var(--font-display)] text-[clamp(1.15rem,1.6vw,1.45rem)]'} !font-semibold !leading-none tracking-[-0.025em] text-[#eee4d3]`}>

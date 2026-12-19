@@ -33,6 +33,9 @@ const wordOrder: Record<ChapterMode, 'start' | 'end' | 'center' | 'edges'> = {
 };
 
 function readNumber(target: HTMLElement, property: string) {
+  // The reel animates inline opacity. Reading it directly avoids a computed
+  // style flush for every descendant on every scroll update.
+  if (property === 'opacity' && target.style.opacity !== '') return Number(target.style.opacity);
   return Number(gsap.getProperty(target, property)) || 0;
 }
 
@@ -196,19 +199,21 @@ export function installProductReel(story: HTMLDivElement, mobile: boolean) {
     let dominant: Scene | undefined;
     scenes.forEach(scene => {
       const opacity = readNumber(scene.stage, 'opacity');
-      const wordOpacity = Math.min(...scene.words.map(word => readNumber(word, 'opacity')));
-      const wordsAligned = scene.words.every(word => Math.abs(readNumber(word, 'y')) < 0.5 &&
-        Math.abs(readNumber(word, 'yPercent')) < 0.5 && Math.abs(readNumber(word, 'x')) < 0.5);
-      const factsOpacity = Math.min(...scene.facts.map(fact => readNumber(fact, 'opacity')));
-      const letterOpacity = Math.min(...scene.letters.map(letter => readNumber(letter, 'opacity')));
-      const held = opacity >= 0.99 && wordOpacity >= 0.99 && wordsAligned &&
-        readNumber(scene.body, 'opacity') >= 0.99 && factsOpacity >= 0.99 &&
-        readNumber(scene.frame, 'opacity') >= 0.99 && letterOpacity >= 0.99;
-      scene.stage.dataset.scVerifyState = `${scene.mode}:${held ? 'held' : opacity > 0.01 ? 'handoff' : 'offstage'}`;
-      scene.stage.dataset.scVerifyHold = String(held);
+      const held = opacity >= 0.99 && readNumber(scene.body, 'opacity') >= 0.99 &&
+        readNumber(scene.frame, 'opacity') >= 0.99 &&
+        scene.words.every(word => readNumber(word, 'opacity') >= 0.99 &&
+          Math.abs(readNumber(word, 'y')) < 0.5 && Math.abs(readNumber(word, 'yPercent')) < 0.5 &&
+          Math.abs(readNumber(word, 'x')) < 0.5) &&
+        scene.facts.every(fact => readNumber(fact, 'opacity') >= 0.99) &&
+        scene.letters.every(letter => readNumber(letter, 'opacity') >= 0.99);
+      const state = `${scene.mode}:${held ? 'held' : opacity > 0.01 ? 'handoff' : 'offstage'}`;
+      const data = scene.stage.dataset;
+      if (data.scVerifyState !== state) data.scVerifyState = state;
+      if (data.scVerifyHold !== String(held)) data.scVerifyHold = String(held);
       if (opacity > 0.5) dominant = scene;
     });
-    story.dataset.reelShot = dominant?.section.id || 'opening';
+    const shot = dominant?.section.id || 'opening';
+    if (story.dataset.reelShot !== shot) story.dataset.reelShot = shot;
     if (dominant && reel.scrollTrigger?.isActive && announced !== dominant.section.id) {
       announced = dominant.section.id;
       window.dispatchEvent(new CustomEvent('bhashayantra:active-section', { detail: announced }));

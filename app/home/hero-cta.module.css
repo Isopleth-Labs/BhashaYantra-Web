@@ -32,6 +32,26 @@
   color: var(--paper);
 }
 
+/* Prepare the live workspace label's blur pipeline during the CTA entrance.
+   Keep the opaque fill separate so compositing never resamples the text. */
+@media (min-width: 900px) and (prefers-reduced-motion: no-preference) {
+  .secondary {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .secondary::before {
+    content: "";
+    position: absolute;
+    inset: 1px;
+    z-index: -1;
+    border-radius: inherit;
+    background-color: inherit;
+    backdrop-filter: blur(12px);
+    pointer-events: none;
+  }
+}
+
 @media (hover: hover) {
   .primary:hover {
     background-color: color-mix(in srgb, var(--gold) 38%, var(--cream));
