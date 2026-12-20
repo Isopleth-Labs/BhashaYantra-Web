@@ -60,6 +60,34 @@
   .advanced-manager-heading > button { min-width: 44px; min-height: 44px; }
 }
 
+@media screen and (max-width: 820px), screen and (max-width: 1100px) and (pointer: coarse) {
+  /* Stack navigation and both training tools in document flow. Timed exams
+     retain their own viewport and focus-mode scrolling. */
+  #root:has(> .app-frame[data-workspace-tool="test"] .training-tools-shell > :is(.exam-experience.configuration-active, .titan-workspace)) {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+
+    & > .app-frame { display: block; overflow: visible; }
+    & .app-body.exam-active,
+    & .app-body.exam-active > .workspace,
+    & .training-tools-shell,
+    & .training-tools-shell > :is(.exam-experience, .titan-workspace) {
+      height: auto;
+      overflow: visible;
+    }
+    & .training-tools-shell { grid-template-rows: auto auto; }
+    & .exam-selected-preview blockquote, & .exam-coverage-list { max-height: none; overflow: visible; }
+    /* Leave room for the sticky practice clock when the keyboard recenters the editor. */
+    & .titan-editor:focus { scroll-margin-block-start: 1lh; }
+
+    @media (max-width: 820px) {
+      & .app-body.exam-active { grid-template-rows: auto auto; }
+      & .app-body.exam-active > .sidebar { display: block; }
+    }
+  }
+}
+
 @media screen and (min-width: 560px) and (max-width: 820px) {
   .app-frame .sidebar nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
