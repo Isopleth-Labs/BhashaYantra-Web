@@ -1,0 +1,100 @@
+/* Tablet panels can be narrower than the space needed by seven keys. */
+@media screen and (min-width: 821px) and (max-width: 1100px) {
+  @container (width < 342px) {
+    .character-tabs { justify-content: space-between; gap: 4px; }
+  }
+}
+
+@media screen and (max-width: 1100px) {
+  .settings-index { flex-wrap: wrap; }
+  .settings-index-group { display: flex; flex-wrap: wrap; gap: 6px; }
+  .settings-index-group button { min-width: 0; white-space: normal; }
+
+  .library-modal { overflow-y: auto; }
+  .library-modal > * { flex-shrink: 0; }
+  .library-filters { flex-wrap: wrap; }
+  .library-filters button { min-height: 44px; }
+  .full-character-grid { overflow: visible; }
+  .paper-library-title { flex-wrap: wrap; }
+  .academy-keyline code { white-space: normal; overflow-wrap: anywhere; }
+  .app-frame .academy-coach .academy-actions { display: flex; flex-wrap: wrap; }
+  .typing-suggestions button, .character-tabs button, .virtual-keyboard-toolbar .shift-toggle {
+    min-height: 44px;
+  }
+  .typing-suggestions button { min-width: 44px; }
+  .virtual-keyboard-toolbar { flex-wrap: wrap; gap: 4px; }
+  .virtual-keyboard-row { width: 100%; min-width: 0; flex-wrap: wrap; }
+  .virtual-keyboard-row .keyboard-key {
+    flex: 1 1 calc(20% - 4px);
+    min-width: 44px;
+    height: 46px;
+  }
+  .virtual-keyboard-row .keyboard-key.space { flex-basis: 100%; }
+  @media (min-width: 560px) {
+    .virtual-keyboard-row .keyboard-key:not(.space) { flex: 0 0 44px; }
+  }
+}
+
+@media screen and (max-width: 820px) {
+  .app-frame .sidebar nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: visible;
+    scroll-snap-type: none;
+  }
+  .app-frame .sidebar .nav-item {
+    min-width: 0;
+    padding: 6px;
+    gap: 6px;
+    white-space: normal;
+    line-height: 1.25;
+    text-align: start;
+  }
+  .sidebar .nav-item svg { flex-shrink: 0; }
+
+  .app-frame :is(input, select, textarea) { scroll-margin-block-start: calc(var(--app-topbar-height) + 8px); }
+  .app-frame .workspace-header-panel select, .library-search input { font-size: 16px; }
+  .app-frame .typing-actions .action-group { width: 100%; }
+  .app-frame .typing-actions .app-button { flex: 1 1 auto; }
+  .character-tabs button { flex: 1 1 0; min-width: 0; padding-inline: 1px; }
+  .advanced-manager-heading > button { min-width: 44px; min-height: 44px; }
+}
+
+@media screen and (min-width: 560px) and (max-width: 820px) {
+  .app-frame .sidebar nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@media screen and (max-width: 480px) {
+  .app-frame { --app-topbar-height: 168px; }
+  .app-frame .workspace-topbar { grid-template-rows: 44px 98px; gap: 8px; padding: 8px 10px; }
+  .workspace-topbar .brand { gap: 6px; }
+  .workspace-topbar .brand-lockup small { white-space: normal; }
+  .workspace-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .workspace-toolbar .language-field { border-right: none; border-bottom: 1px solid var(--border); }
+  .workspace-toolbar .layout-field { grid-column: 1 / -1; grid-row: 2; }
+  .workspace-toolbar .workspace-preferences { grid-column: 2; grid-row: 1; }
+  .app-frame .typing-card { padding-inline: 12px; }
+  .app-frame .academy-brief { grid-template-columns: minmax(0, 1fr); }
+  .app-frame .academy-actions { flex-wrap: wrap; }
+  .app-frame .academy-actions .app-button { flex: 1 1 auto; }
+  .modal-backdrop:has(.library-modal) { padding: 10px; }
+  .library-modal { max-height: calc(100dvh - 20px); padding: 12px; gap: 12px; }
+  .library-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media screen and (max-width: 1100px) and (pointer: coarse) {
+  @media (min-width: 821px) {
+    .app-frame:has(:is(textarea, input):focus) > .app-body > .sidebar { top: 0; height: 100dvh; }
+  }
+  .typing-editor-panel textarea:focus { max-height: max(96px, calc(100dvh - 16px)); }
+  .app-frame :is(input, textarea):focus { scroll-margin-block-start: 8px; }
+}
+
+@media screen and (max-width: 1100px) and (max-height: 520px) and (pointer: coarse) {
+  .workspace-preferences .workspace-header-panel, .workspace-help .workspace-header-panel {
+    max-height: max(140px, calc(100dvh - var(--app-topbar-height) - 12px));
+  }
+}

@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import "@/styles/workspace-chrome.css";
 import "@/styles/workspace-tools.css";
+import "@/styles/mobile-workstation.css";
 import {
   BookOpen,
   BrainCircuit,
