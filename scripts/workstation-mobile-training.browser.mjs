@@ -26,11 +26,25 @@ async function openTraining(t, width, height) {
 test('short landscape keeps Typing tests visible and the focused editor reachable', async t => {
   const page = await openTraining(t, 568, 320);
   await page.getByRole('button', { name: 'Typing tests', exact: true }).tap();
-  const panel = page.locator('.titan-workspace');
-  await panel.waitFor({ state: 'attached' });
-  assert.ok(await panel.evaluate(el => el.clientHeight > 0), 'Typing tests collapsed');
-  await page.getByRole('button', { name: 'Start practice' }).tap();
+  const start = page.getByRole('button', { name: 'Start practice' });
+  // Scroll only the document. Locator auto-scrolling could mask a clipped setup.
+  const point = await start.evaluate(el => {
+    window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' });
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const panel = el.closest('.titan-workspace').getBoundingClientRect();
+    return scrollY > 0 && panel.top < 0 && panel.bottom >= r.bottom &&
+      r.top >= 0 && r.bottom <= innerHeight && el.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+  });
+  assert.ok(point, 'Start practice unreachable after scrolling the setup');
+  await page.touchscreen.tap(point.x, point.y);
   const editor = page.locator('.titan-editor');
+  await editor.waitFor();
+  assert.ok(await page.locator('.titan-reference').evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return document.activeElement.matches('.titan-editor') && r.top >= 0 &&
+      el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + 8));
+  }), 'Starting practice left the reference above the viewport or behind a header');
   await editor.tap();
   // Simulate a keyboard shrinking the viewport. This does not exercise a native IME.
   await page.setViewportSize({ width: 568, height: 170 });
@@ -40,6 +54,28 @@ test('short landscape keeps Typing tests visible and the focused editor reachabl
     return document.activeElement === el && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight &&
       [r.top + 2, r.bottom - 2].every(y => document.elementFromPoint(r.x + r.width / 2, y) === el);
   }, null, { timeout: 3000 });
+});
+
+test('Shift receives the entire tap as focus leaves the practice editor', async t => {
+  const page = await openTraining(t, 568, 320);
+  await page.getByRole('button', { name: 'Typing tests', exact: true }).tap();
+  await page.getByLabel('Hindi input method').selectOption('layout');
+  await page.getByRole('button', { name: 'Start practice' }).tap();
+  await page.getByRole('button', { name: 'Virtual keyboard' }).tap();
+  const shift = page.locator('.titan-keyboard').getByRole('button', { name: 'Shift' });
+  await page.locator('.titan-editor').focus();
+  const point = await shift.evaluate(el => {
+    // Place Shift inside the band a returning sticky toolbar would cover.
+    const band = document.querySelector('.workspace-topbar').offsetHeight;
+    window.scrollBy({ top: el.getBoundingClientRect().bottom - band, behavior: 'instant' });
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    return document.activeElement.matches('.titan-editor') && y < band &&
+      document.elementFromPoint(x, y) === el ? { x, y } : null;
+  });
+  assert.ok(point, 'Shift must be reachable with the editor focused');
+  await page.touchscreen.tap(point.x, point.y);
+  assert.equal(await shift.getAttribute('aria-pressed'), 'true');
 });
 
 test('portrait Exam Practice exposes the last passage without a nested scroll trap', async t => {

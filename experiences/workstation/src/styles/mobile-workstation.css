@@ -77,6 +77,10 @@
       overflow: visible;
     }
     & .training-tools-shell { grid-template-rows: auto auto; }
+    /* On narrow non-touch screens the topbar stays sticky even with editor focus. */
+    @media not (pointer: coarse) {
+      & .titan-workspace { scroll-margin-block-start: var(--app-topbar-height); }
+    }
     & .exam-selected-preview blockquote, & .exam-coverage-list { max-height: none; overflow: visible; }
     /* Leave room for the sticky practice clock when the keyboard recenters the editor. */
     & .titan-editor:focus { scroll-margin-block-start: 1lh; }

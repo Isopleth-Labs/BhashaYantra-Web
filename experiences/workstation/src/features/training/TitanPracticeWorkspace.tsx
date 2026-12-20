@@ -71,7 +71,14 @@ function PracticeWorkspace({ area, layout, displayFont, scope }: {
   const surface = useRef<HTMLElement>(null);
   const runKey = run?.key;
   useLayoutEffect(() => {
-    if (runKey !== undefined && surface.current) surface.current.scrollTop = 0;
+    const pane = surface.current;
+    if (runKey === undefined || !pane) return;
+    // Stacked training layouts scroll the document instead of the practice pane.
+    if (getComputedStyle(pane).overflowY === "visible") {
+      pane.scrollIntoView({ block: "start", inline: "nearest", behavior: "instant" });
+    } else {
+      pane.scrollTop = 0;
+    }
   }, [runKey]);
   useEffect(() => {
     if (runKey === undefined) return;
