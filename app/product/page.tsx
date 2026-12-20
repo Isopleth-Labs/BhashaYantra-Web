@@ -6,8 +6,8 @@ import { InfoShell } from '../info-shell';
 import { productModules, typingModes } from '../site-data';
 
 export const metadata: Metadata = {
-  title: 'BhashaYantra Windows Software | Product',
-  description: 'Explore the BhashaYantra Windows typing workstation for Hindi and English typing, conversion, practice, tests, stenography, and office skills.',
+  title: 'BhashaYantra Browser Workstation | Product',
+  description: 'Explore the BhashaYantra browser typing workstation for Hindi and English typing, conversion, practice, tests, stenography, and office skills.',
 };
 
 const supportingModules = [
@@ -21,14 +21,14 @@ export default function ProductPage() {
   return (
     <InfoShell
       variant="product"
-      eyebrow="Windows workstation"
+      eyebrow="Browser workstation"
       title="One workstation. Six focused tools."
-      intro="Hindi and English typing, conversion, practice and exam-style measurement, built together for Windows."
+      intro="Hindi and English typing, conversion, practice and exam-style measurement, available together in the browser."
     >
       <section className="info-product-lead" aria-labelledby="product-workspace-title">
         <div>
           <h2 id="product-workspace-title">Built for work before and after the exam.</h2>
-          <p>The desktop app is offline-first for core typing and local practice. Internet access is required only for services such as account verification, payment confirmation, and optional online features.</p>
+          <p>The Workstation stores core typing and practice data locally. Internet access is required to load the site, verify your account, and use online services.</p>
           <div className="info-actions">
             <a className="info-primary" href="#product-map">Explore the tools <ArrowRight size={18} aria-hidden="true" /></a>
             <Link className="info-secondary" href="/features">See supported modes <ArrowRight size={18} aria-hidden="true" /></Link>
@@ -44,7 +44,7 @@ export default function ProductPage() {
             priority
             unoptimized
           />
-          <figcaption>The Start Typing workspace in the Windows app.</figcaption>
+          <figcaption>The Start Typing workspace in an early product preview.</figcaption>
         </figure>
       </section>
 
@@ -117,7 +117,7 @@ export default function ProductPage() {
       </section>
 
       <section className="info-specs" aria-label="Product specifications">
-        <div><span>Platform</span><strong>Windows desktop</strong></div>
+        <div><span>Platform</span><strong>Web browser</strong></div>
         <div><span>Core use</span><strong>Offline-first</strong></div>
         <div><span>Output</span><strong>Unicode Hindi + English</strong></div>
         <div><span>Licence</span><strong>One named user, one device</strong></div>

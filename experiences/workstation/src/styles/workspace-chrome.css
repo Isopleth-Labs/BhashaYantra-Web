@@ -171,6 +171,11 @@ body:has(.app-frame) { min-width: 0; }
   .app-frame .sidebar .pro-card, .app-frame .sidebar .nav-separator { display: none; }
   .app-frame .workspace { padding: 16px 12px; }
 }
+/* The two-row toolbar can cover the first line when the touch keyboard opens.
+   Keep its space in the document, but let it scroll with the focused editor. */
+@media (max-width: 820px) and (max-height: 420px) and (pointer: coarse) {
+  .app-frame:has(#typing-source:focus) .workspace-topbar { position: relative; }
+}
 .app-frame .sidebar .nav-item:hover:not(.active), .workspace-header-disclosure > summary:hover, .app-frame .workspace-header-actions .app-button:hover { color: var(--foreground); background: color-mix(in srgb, var(--primary) 7%, var(--surface)); }
 @media (prefers-reduced-motion: no-preference) {
   .workspace-header-disclosure[open] .workspace-header-panel { transform-origin: top right; animation: workspace-panel-in 240ms var(--workspace-ease); }

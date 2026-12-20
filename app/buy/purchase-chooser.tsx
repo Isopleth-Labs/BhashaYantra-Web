@@ -30,7 +30,7 @@ function selectPlan(id: string) {
 
 function purchaseHref(name: string, price: string, period: string) {
   const subject = `Buy BhashaYantra ${name} - ${price}`;
-  const body = `Hello Isopleth Labs,\n\nI want to purchase BhashaYantra ${name} (${price} for ${period}) for one registered Windows device.\n\nPlease send the secure Razorpay payment link and activation instructions.\n\nName:\nAccount email:\n`;
+  const body = `Hello Isopleth Labs,\n\nI want to purchase BhashaYantra ${name} (${price} for ${period}) for one registered device.\n\nPlease send the secure Razorpay payment link and activation instructions.\n\nName:\nAccount email:\n`;
   return `mailto:${supportEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
@@ -69,7 +69,7 @@ export function PurchaseChooser() {
             </div>
             <dl className={styles.summaryRules}>
               <div><dt>Licensed to</dt><dd>One named individual</dd></div>
-              <div><dt>Works on</dt><dd>One registered Windows device</dd></div>
+              <div><dt>Works on</dt><dd>One registered device</dd></div>
             </dl>
           </div>
         </div>

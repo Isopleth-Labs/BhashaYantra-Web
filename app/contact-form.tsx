@@ -41,7 +41,7 @@ export function ContactForm() {
         <label><span>Name</span><input name="name" autoComplete="name" maxLength={contactLimits.name} {...fieldStatus('name')} required /></label>
         <label><span>Email</span><input name="email" type="email" autoComplete="email" maxLength={contactLimits.email} {...fieldStatus('email')} required /></label>
         <label><span>Topic</span><select name="topic" defaultValue="Product support" {...fieldStatus('topic')} required>{contactTopics.map(topic => <option key={topic}>{topic}</option>)}</select></label>
-        <label className="contact-message"><span>Message</span><textarea name="message" rows={6} minLength={20} maxLength={contactLimits.message} {...fieldStatus('message')} required placeholder="Include your Windows version, app version, or payment ID when relevant." /></label>
+        <label className="contact-message"><span>Message</span><textarea name="message" rows={6} minLength={20} maxLength={contactLimits.message} {...fieldStatus('message')} required placeholder="Include your browser name and version, or payment ID when relevant." /></label>
       </div>
       <div className="contact-form-action"><button type="submit">Prepare email <span>→</span></button><p id={statusId} className={`form-status is-${status}`} role="status" aria-live="polite">{status === 'success' ? `Your email app should open with a draft addressed to ${supportEmail}.` : status === 'error' ? Object.values(errors).join(' ') : 'Never include passwords, OTPs, UPI PINs, or card PINs.'}</p></div>
     </form>
