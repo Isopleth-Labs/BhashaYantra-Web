@@ -688,7 +688,16 @@ export function ArenaWorkspace() {
             className={styles.input} dir={needsNativeShaping ? 'auto' : undefined} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
             maxLength={config.mode === 'zen' ? typingLimits.zenText : typingLimits.inputText}
             placeholder={!practiceText ? 'Start typing here…' : showEditor ? 'Type or edit your response' : undefined}
-            onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+            onFocus={event => {
+              // Chrome can return focus with the editing selection still in the dialog.
+              // Use Arena's last range because the textarea can report zero during close.
+              if (panel === 'commands' && panelInvoker.current === event.currentTarget && !adapter.current.composing) {
+                const { start, end, backward } = reference.getSnapshot().selection;
+                event.currentTarget.setSelectionRange(start, end, backward ? 'backward' : 'forward');
+              }
+              setFocused(true);
+            }}
+            onBlur={() => setFocused(false)}
             onSelect={event => readSelection(event.currentTarget)}
             onKeyDown={event => {
               if (event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'i'

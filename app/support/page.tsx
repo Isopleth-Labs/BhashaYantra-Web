@@ -17,7 +17,11 @@ export default function SupportPage() {
   return (
     <InfoShell variant="support" eyebrow="Customer support" title="Let’s get you back to work." intro="Isopleth Labs provides email support for browser access, activation, licences, payments, account access, and technical issues.">
       <section className="support-grid" aria-label="Find support by topic">
-        {topics.map(({ title, icon: Icon, body, href, label }) => <article key={title}><Icon className="info-module-icon" size={28} aria-hidden="true" /><h2>{title}</h2><p>{body}</p><Link href={href}>{label} <ArrowRight size={17} aria-hidden="true" /></Link></article>)}
+        {topics.map(({ title, icon: Icon, body, href, label }) => {
+          // Workstation must load its own document policy instead of inheriting Support's CSP.
+          const TopicLink = href === '/workspace' ? 'a' : Link;
+          return <article key={title}><Icon className="info-module-icon" size={28} aria-hidden="true" /><h2>{title}</h2><p>{body}</p><TopicLink href={href}>{label} <ArrowRight size={17} aria-hidden="true" /></TopicLink></article>;
+        })}
       </section>
       <section className="support-contact" aria-labelledby="support-email-title">
         <div><p className="info-kicker">Email support</p><h2 id="support-email-title">{supportEmail}</h2><p>We aim to reply within two business days. Never send passwords, OTPs, UPI PINs, card PINs, or secret keys.</p></div>
@@ -30,7 +34,7 @@ export default function SupportPage() {
       <section className="info-section support-faq" aria-labelledby="support-faq-title">
         <div className="info-section-heading"><h2 id="support-faq-title">Before you email.</h2><p>Answers to common delivery, licence and activation questions.</p></div>
         <div className="faq-list">
-          <details><summary>Is the Windows application still available?<span aria-hidden="true">+</span></summary><p>The Windows application is permanently discontinued. <Link href="/workspace">Open Workstation</Link> to use BhashaYantra in your browser.</p></details>
+          <details><summary>Is the Windows application still available?<span aria-hidden="true">+</span></summary><p>The Windows application is permanently discontinued. <a href="/workspace">Open Workstation</a> to use BhashaYantra in your browser.</p></details>
           <details><summary>Can one licence be used on multiple computers?<span aria-hidden="true">+</span></summary><p>Your account shows the number of registered devices your licence allows. Contact support for an authorised device transfer or institute licensing.</p></details>
           <details><summary>What should I send for an activation issue?<span aria-hidden="true">+</span></summary><p>Send your account email, browser name and version, plan name, and the exact error message. Never send a password or OTP.</p></details>
           <details><summary>How long do support replies take?<span aria-hidden="true">+</span></summary><p>Isopleth Labs aims to reply within two business days. Payment verification or technical investigation can sometimes require additional time.</p></details>

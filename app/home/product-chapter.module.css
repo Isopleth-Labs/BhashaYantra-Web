@@ -1,6 +1,8 @@
 .story {
   position: relative;
   z-index: 22;
+  --stage-height: 100svh;
+  --chapter-travel: 60svh;
   margin-top: -100svh;
   color: #d8d1c6;
   /* The first product pin overlaps the bridge by one viewport. Keeping the
@@ -13,15 +15,14 @@
 
 .chapter {
   position: relative;
-  height: 218svh;
+  height: calc(var(--stage-height) + var(--chapter-travel));
   scroll-margin-top: 0;
   background: transparent;
 }
 
 .chapter + .chapter {
-  /* Semantic chapter stops remain one viewport apart. The animated reel
-     shares a fixed visual plane; this overlap is scroll rhythm, not a slide. */
-  margin-top: -118svh;
+  /* Overlap only the fixed stage. Each anchor advances by one chapter's travel. */
+  margin-top: calc(-1 * var(--stage-height));
 }
 
 .stage {
@@ -670,19 +671,11 @@
 
 @media (max-width: 899px) {
   .story {
-    margin-top: 0;
-    background: #090806;
+    --stage-height: 100dvh;
   }
 
   .chapter {
-    height: 218svh;
     min-height: 0;
-    scroll-margin-top: 0;
-  }
-
-  .chapter + .chapter {
-    /* Keep the same semantic stop spacing as the desktop reel. */
-    margin-top: -118svh;
   }
 
   .stage {
@@ -690,7 +683,7 @@
     top: 0;
     height: 100dvh;
     min-height: 100dvh;
-    background: transparent;
+    background: #090806;
     contain: paint;
   }
 
