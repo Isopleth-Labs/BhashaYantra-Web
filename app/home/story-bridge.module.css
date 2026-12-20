@@ -4,7 +4,7 @@
   /* Give each language beat enough physical scroll distance to read as a
      held shot. The neighbouring product pin overlaps this release, so the
      extra dwell never becomes an empty black spacer. */
-  height: clamp(120rem, 340svh, 210rem);
+  height: max(90rem, 246svh);
   margin-top: clamp(-2rem, -3svh, -1rem);
   margin-bottom: -1px;
   isolation: isolate;
@@ -255,7 +255,7 @@
 
 @media (max-width: 900px) {
   .section {
-    height: clamp(96rem, 258svh, 148rem);
+    height: max(72rem, 215svh);
     margin-top: -1rem;
   }
 

@@ -44,8 +44,12 @@ function readNumber(target: HTMLElement, property: string) {
 export function installProductReel(story: HTMLDivElement, mobile: boolean) {
   story.dataset.motion = 'reel';
   const sections = Array.from(story.querySelectorAll<HTMLElement>('[data-product-chapter]'));
-  const viewport = sections[0]?.querySelector('[data-chapter-stage]')?.getBoundingClientRect().height || innerHeight;
-  const firstTop = sections[0]?.offsetTop || 0;
+  // Timeline units stay independent of physical travel. Leave a readable
+  // interval after the reveal, including when the visitor scrolls in reverse.
+  const beat = 1.2;
+  const lead = 0.10;
+  const chapterTravel = () => story.getBoundingClientRect().height -
+    sections[0].querySelector('[data-chapter-stage]')!.getBoundingClientRect().height;
   const scenes: Scene[] = [];
   const pointerCleanups: Array<() => void> = [];
 
@@ -66,7 +70,7 @@ export function installProductReel(story: HTMLDivElement, mobile: boolean) {
       letters: all('[data-echo-letter]'), arts: all('[data-echo-art]'),
       contour: one('[data-echo-contour]'), baseline: one('[data-echo-baseline]'),
       sweep: one('[data-echo-sweep]'),
-      at: (section.offsetTop - firstTop) / viewport,
+      at: scenes.length * beat,
       mode: section.dataset.mode as ChapterMode,
     });
   });
@@ -92,7 +96,7 @@ export function installProductReel(story: HTMLDivElement, mobile: boolean) {
     });
     story.dataset.reelReleased = String(value);
   };
-  const endTime = Math.max(last.at + 1, (story.getBoundingClientRect().height - viewport + innerHeight * 0.16) / viewport);
+  const endTime = (scenes.length + lead) * beat;
   const clock = { value: 0 };
   const reel = gsap.timeline({ defaults: { ease: 'power3.out' } });
   reel.to(clock, { value: 1, duration: endTime, ease: 'none' }, 0);
@@ -224,7 +228,7 @@ export function installProductReel(story: HTMLDivElement, mobile: boolean) {
     id: 'bhashayantra-product-reel',
     trigger: story,
     animation: reel,
-    start: 'top 16%',
+    start: () => `top ${lead * chapterTravel() / scenes.length}px`,
     end: 'bottom bottom',
     scrub: true,
     onUpdate: publishState,
