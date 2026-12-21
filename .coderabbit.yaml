@@ -1,6 +1,16 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v3.json
 version: 3
 inheritance: true
 reviews:
+  behavior:
+    profile: chill
+    auto_approvals:
+      enabled: false
+      allow_author_approval: false
+  auto_review:
+    enabled: true
+    drafts: false
+    incremental_review: true
   tools:
     # GitHub Actions already runs strict ESLint; avoid sandbox install timeouts.
     eslint:
