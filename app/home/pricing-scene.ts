@@ -4,12 +4,11 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 gsap.registerPlugin(ScrollTrigger);
 
 export function mountScene(root: HTMLDivElement) {
-  const media = gsap.matchMedia(root);
-  media.add({
-    motion: '(prefers-reduced-motion: no-preference)',
-    desktop: '(min-width: 768px)',
-  }, context => {
-    if (!context.conditions?.motion) return;
+  // DeferredScene owns motion preference and unmount. Keep the two width
+  // subscriptions local so disposal removes them along with the timelines.
+  const desktopQuery = window.matchMedia('(min-width: 768px)');
+  const wideQuery = window.matchMedia('(min-width: 900px)');
+  const animate = () => {
     const intro = root.querySelector<HTMLElement>('[data-pricing-intro]');
     const keeper = root.querySelector<HTMLElement>('[data-pricing-keeper]');
     const heading = intro?.querySelector<HTMLElement>('h2');
@@ -17,7 +16,7 @@ export function mountScene(root: HTMLDivElement) {
     const description = intro?.querySelector<HTMLElement>('header > p:last-child');
     const grid = root.querySelector<HTMLElement>('[data-pricing-grid]');
     const passes = Array.from(root.querySelectorAll<HTMLElement>('[data-pricing-pass]'));
-    const desktop = Boolean(context.conditions.desktop);
+    const desktop = desktopQuery.matches;
 
     if (intro) {
       const arrival = gsap.timeline({
@@ -46,6 +45,8 @@ export function mountScene(root: HTMLDivElement) {
     }
 
     if (desktop && grid) {
+      const preparePasses = wideQuery.matches;
+      if (preparePasses) gsap.set(passes, { willChange: 'transform' });
       const folio = gsap.timeline({
         scrollTrigger: {
           id: 'pricing-folio',
@@ -64,6 +65,7 @@ export function mountScene(root: HTMLDivElement) {
           { x: 0, y: 0, rotation: 0, rotationY: 0, scale: 1, duration: 1.18, ease: 'power4.out' },
           side === 0 ? 0 : 0.12);
       });
+      if (preparePasses) folio.set(passes, { willChange: 'auto' });
     } else {
       // Phone passes stay upright and arrive individually, without a tall scrub tax.
       passes.forEach((pass, index) => {
@@ -82,7 +84,24 @@ export function mountScene(root: HTMLDivElement) {
         });
       });
     }
-  });
-  // Restores visible CSS defaults on unmount, breakpoint and motion changes.
-  return () => media.revert();
+  };
+
+  // Crossing both breakpoints in one resize dispatches two change events.
+  const layout = () => wideQuery.matches ? 'wide' : desktopQuery.matches ? 'desktop' : 'phone';
+  let current = layout();
+  let scene = gsap.context(animate, root);
+  function resize() {
+    const next = layout();
+    if (next === current) return;
+    current = next;
+    scene.revert();
+    scene = gsap.context(animate, root);
+  }
+  desktopQuery.addEventListener('change', resize);
+  wideQuery.addEventListener('change', resize);
+  return () => {
+    desktopQuery.removeEventListener('change', resize);
+    wideQuery.removeEventListener('change', resize);
+    scene.revert();
+  };
 }
