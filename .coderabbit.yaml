@@ -1,0 +1,7 @@
+version: 3
+inheritance: true
+reviews:
+  tools:
+    # GitHub Actions already runs strict ESLint; avoid sandbox install timeouts.
+    eslint:
+      enabled: false
