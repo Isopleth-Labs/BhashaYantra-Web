@@ -10,7 +10,7 @@ export const chapters: ReadonlyArray<Chapter> = [
     image: '/captures/bhashayantra-start-typing-live-clean.png',
     alt: 'BhashaYantra Start Typing workspace',
     mode: 'typing',
-    facts: [['Input', 'Smart + classic'], ['Output', 'Clean Unicode'], ['Works in', 'Windows apps']],
+    facts: [['Input', 'Smart + classic'], ['Output', 'Clean Unicode'], ['Runs in', 'Your browser']],
   },
   {
     id: 'convert-document',

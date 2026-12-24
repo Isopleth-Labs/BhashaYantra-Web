@@ -118,7 +118,7 @@
     "Who was the first caliph of Islam?",
     "How many gods and goddesses are mentioned in Hinduism?",
     "Who succeeded Zahir-ud-din Muhammad Babar for the Mughal Empire throne?",
-    "Which is the oldest of Indian language?",
+    "Which is the oldest Indian language?",
     "Who was the director of the first film starring Indian actor Imran Khan?",
     "Who is the current president of Iran?",
     "Who is the current head of the military in Bangladesh?",
@@ -128,7 +128,7 @@
   ],
   "words": [
     ["the",604,3,1,["Corpus top 100","Corpus top 500","Corpus top 1000"]],
-    ["of",374,2,1,["Corpus top 100","Corpus top 500","Corpus top 1000"]],
+    ["of",373,2,1,["Corpus top 100","Corpus top 500","Corpus top 1000"]],
     ["is",290,2,1,["Corpus top 100","Corpus top 500","Corpus top 1000"]],
     ["in",204,2,1,["Corpus top 100","Corpus top 500","Corpus top 1000"]],
     ["What",140,4,1,["Corpus top 100","Corpus top 500","Corpus top 1000"]],

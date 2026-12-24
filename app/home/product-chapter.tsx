@@ -7,7 +7,6 @@ import Image from 'next/image';
 import { useRef } from 'react';
 import type { Chapter, ChapterMode } from './types';
 import styles from './product-chapter.module.css';
-import { installProductReel } from './product-reel';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -38,7 +37,7 @@ const chapterTitleLines: Record<ChapterMode, ReadonlyArray<string>> = {
   office: ['Typing that survives', 'the workplace.'],
 };
 
-function ChapterFilm({ chapter, index, isLast }: { chapter: Chapter; index: number; isLast: boolean }) {
+function ChapterFilm({ chapter, isLast }: { chapter: Chapter; isLast: boolean }) {
   const englishEchoLabel = chapterEnglishEchoes[chapter.mode];
 
   return (
@@ -82,6 +81,7 @@ function ChapterFilm({ chapter, index, isLast }: { chapter: Chapter; index: numb
           <span className={styles.englishEchoCrew} data-echo-crew>
             <Image
               className={`${styles.englishEchoArt} ${styles.englishEchoArtLeft}`}
+              unoptimized
               src="/bhashayantra-type-artisans-v1.webp"
               alt=""
               width={2048}
@@ -92,6 +92,7 @@ function ChapterFilm({ chapter, index, isLast }: { chapter: Chapter; index: numb
             />
             <Image
               className={`${styles.englishEchoArt} ${styles.englishEchoArtCenter}`}
+              unoptimized
               src="/bhashayantra-type-artisans-v1.webp"
               alt=""
               width={2048}
@@ -102,6 +103,7 @@ function ChapterFilm({ chapter, index, isLast }: { chapter: Chapter; index: numb
             />
             <Image
               className={`${styles.englishEchoArt} ${styles.englishEchoArtRight}`}
+              unoptimized
               src="/bhashayantra-type-artisans-v1.webp"
               alt=""
               width={2048}
@@ -162,7 +164,8 @@ function ChapterFilm({ chapter, index, isLast }: { chapter: Chapter; index: numb
                 width={1600}
                 height={900}
                 sizes="(max-width: 899px) 100vw, 58vw"
-                priority={index < 2}
+                unoptimized
+                loading="lazy"
                 draggable={false}
                 data-product-image
               />
@@ -182,22 +185,37 @@ export function ProductStory({ chapters }: { chapters: ReadonlyArray<Chapter> })
   useGSAP(() => {
     const story = root.current;
     if (!story) return;
+    // Fixed stages otherwise bring all six offscreen chapters into the initial viewport.
+    // Preserve the server-rendered sections, links and native sticky layout until approach.
+    let active = true;
     const mediaQuery = gsap.matchMedia();
-    mediaQuery.add({
-      desktop: '(min-width: 900px)',
-      mobile: '(max-width: 899px)',
-      motion: '(prefers-reduced-motion: no-preference)',
-    }, context => {
-      if (!context.conditions?.motion) return;
-      return installProductReel(story, Boolean(context.conditions.mobile));
-    });
-    return () => mediaQuery.revert();
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      void import('./product-reel').then(({ installProductReel }) => {
+        if (!active) return;
+        mediaQuery.add({
+          desktop: '(min-width: 900px)',
+          mobile: '(max-width: 899px)',
+          motion: '(prefers-reduced-motion: no-preference)',
+        }, context => {
+          if (!context.conditions?.motion) return;
+          return installProductReel(story, Boolean(context.conditions.mobile));
+        });
+      }).catch(() => { /* Static sticky chapters remain navigable without the chunk. */ });
+    }, { rootMargin: `${window.innerHeight * 2}px 0px` });
+    observer.observe(story);
+    return () => {
+      active = false;
+      observer.disconnect();
+      mediaQuery.revert();
+    };
   }, { scope: root, dependencies: [chapters] });
 
   return (
     <div ref={root} id="product-journey" className={styles.story} data-product-story>
       {chapters.map((chapter, index) => (
-        <ChapterFilm key={chapter.id} chapter={chapter} index={index} isLast={index === chapters.length - 1} />
+        <ChapterFilm key={chapter.id} chapter={chapter} isLast={index === chapters.length - 1} />
       ))}
     </div>
   );

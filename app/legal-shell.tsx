@@ -6,7 +6,7 @@ import styles from './document-layout.module.css';
 
 const policies = [
   { title: 'Privacy Policy', label: 'Privacy', href: '/privacy', intro: 'How information is handled across accounts, licences, payments, support and local-first features.' },
-  { title: 'Terms of Service', label: 'Terms', href: '/terms', intro: 'The terms for using BhashaYantra, its Windows licences and related services.' },
+  { title: 'Terms of Service', label: 'Terms', href: '/terms', intro: 'The terms for using the BhashaYantra website, browser Workstation licences and related services.' },
   { title: 'Refund & Cancellation Policy', label: 'Refunds & cancellation', href: '/refund', intro: 'Eligibility, request details and processing information for digital licence refunds.' },
   { title: 'Digital Delivery Policy', label: 'Digital delivery', href: '/delivery', intro: 'How digital access and activation instructions are provided after payment confirmation.' },
 ];
