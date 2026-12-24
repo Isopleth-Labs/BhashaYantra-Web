@@ -9,15 +9,15 @@ import styles from './buy-page.module.css';
 
 export const metadata: Metadata = {
   title: 'Buy BhashaYantra | INR Plans',
-  description: 'Choose a BhashaYantra Windows licence in INR and request a secure Razorpay-hosted payment link from Isopleth Labs.',
+  description: 'Choose a BhashaYantra browser Workstation licence in INR and request a secure Razorpay-hosted payment link from Isopleth Labs.',
 };
 
-const included = ['One named individual', 'One registered Windows device', 'Typing, practice, tests & local results', 'Digital delivery only'];
+const included = ['One named individual', 'One registered browser installation', 'Typing, practice, tests & local results', 'Digital delivery only'];
 
 const steps = [
   { title: 'Request your link', icon: EnvelopeSimple, description: 'Choose your licence and email Isopleth Labs. We send the matching secure payment link.' },
   { title: 'Pay securely', icon: CreditCard, description: 'Review your plan and price on the Razorpay-hosted page before completing payment.' },
-  { title: 'Activate on Windows', icon: Monitor, description: 'After successful provider confirmation, receive your access and activation instructions digitally.' },
+  { title: 'Open the browser Workstation', icon: Monitor, description: 'After successful provider confirmation, receive your access and activation instructions digitally.' },
 ];
 
 export default function BuyPage() {
@@ -28,7 +28,7 @@ export default function BuyPage() {
       <div className={styles.container}>
         <section className={styles.intro} aria-labelledby="purchase-title">
           <h1 id="purchase-title" className={styles.title}>Your workstation. Your timeline.</h1>
-          <p className={styles.subtitle}>Hindi and English typing, practice and tests. Choose the time you need on one Windows device.</p>
+          <p className={styles.subtitle}>Hindi and English typing, practice and tests. Choose a licence period for one registered browser installation.</p>
         </section>
 
         <PurchaseChooser />
@@ -47,7 +47,7 @@ export default function BuyPage() {
             <Link href="/product" className={styles.productLink}>Explore the workstation <ArrowRight size={19} aria-hidden="true" /></Link>
           </div>
           <figure className={styles.workspaceFigure}>
-            <Image src="/captures/bhashayantra-start-typing-live-clean.png" alt="BhashaYantra Windows typing workstation with Hindi input and Unicode output" width={1680} height={945} sizes="(max-width: 767px) 100vw, (max-width: 1600px) 55vw, 820px" unoptimized />
+            <Image src="/captures/bhashayantra-start-typing-live-clean.png" alt="BhashaYantra typing workspace with Hindi input and Unicode output" width={1680} height={945} sizes="(max-width: 767px) 100vw, (max-width: 1600px) 55vw, 820px" unoptimized />
           </figure>
         </section>
 
@@ -82,7 +82,7 @@ export default function BuyPage() {
             </details>
             <details>
               <summary>Will my licence renew automatically?</summary>
-              <p>No. Each plan is a fixed-duration licence for one named individual on one registered Windows device. There is no automatic renewal. Contact support if you need help with your registered device.</p>
+              <p>No. Each plan is a fixed-duration licence for one named individual on one registered browser installation. There is no automatic renewal. Contact support if you need help with your registered device.</p>
             </details>
             <details>
               <summary>What if I need a refund or activation help?</summary>

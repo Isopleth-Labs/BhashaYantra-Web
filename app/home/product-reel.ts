@@ -33,6 +33,9 @@ const wordOrder: Record<ChapterMode, 'start' | 'end' | 'center' | 'edges'> = {
 };
 
 function readNumber(target: HTMLElement, property: string) {
+  // The reel animates inline opacity. Reading it directly avoids a computed
+  // style flush for every descendant on every scroll update.
+  if (property === 'opacity' && target.style.opacity !== '') return Number(target.style.opacity);
   return Number(gsap.getProperty(target, property)) || 0;
 }
 
@@ -41,8 +44,12 @@ function readNumber(target: HTMLElement, property: string) {
 export function installProductReel(story: HTMLDivElement, mobile: boolean) {
   story.dataset.motion = 'reel';
   const sections = Array.from(story.querySelectorAll<HTMLElement>('[data-product-chapter]'));
-  const viewport = sections[0]?.querySelector('[data-chapter-stage]')?.getBoundingClientRect().height || innerHeight;
-  const firstTop = sections[0]?.offsetTop || 0;
+  // Timeline units stay independent of physical travel. Leave a readable
+  // interval after the reveal, including when the visitor scrolls in reverse.
+  const beat = 1.2;
+  const lead = 0.10;
+  const chapterTravel = () => story.getBoundingClientRect().height -
+    sections[0].querySelector('[data-chapter-stage]')!.getBoundingClientRect().height;
   const scenes: Scene[] = [];
   const pointerCleanups: Array<() => void> = [];
 
@@ -63,7 +70,7 @@ export function installProductReel(story: HTMLDivElement, mobile: boolean) {
       letters: all('[data-echo-letter]'), arts: all('[data-echo-art]'),
       contour: one('[data-echo-contour]'), baseline: one('[data-echo-baseline]'),
       sweep: one('[data-echo-sweep]'),
-      at: (section.offsetTop - firstTop) / viewport,
+      at: scenes.length * beat,
       mode: section.dataset.mode as ChapterMode,
     });
   });
@@ -89,7 +96,7 @@ export function installProductReel(story: HTMLDivElement, mobile: boolean) {
     });
     story.dataset.reelReleased = String(value);
   };
-  const endTime = Math.max(last.at + 1, (story.getBoundingClientRect().height - viewport + innerHeight * 0.16) / viewport);
+  const endTime = (scenes.length + lead) * beat;
   const clock = { value: 0 };
   const reel = gsap.timeline({ defaults: { ease: 'power3.out' } });
   reel.to(clock, { value: 1, duration: endTime, ease: 'none' }, 0);
@@ -196,19 +203,21 @@ export function installProductReel(story: HTMLDivElement, mobile: boolean) {
     let dominant: Scene | undefined;
     scenes.forEach(scene => {
       const opacity = readNumber(scene.stage, 'opacity');
-      const wordOpacity = Math.min(...scene.words.map(word => readNumber(word, 'opacity')));
-      const wordsAligned = scene.words.every(word => Math.abs(readNumber(word, 'y')) < 0.5 &&
-        Math.abs(readNumber(word, 'yPercent')) < 0.5 && Math.abs(readNumber(word, 'x')) < 0.5);
-      const factsOpacity = Math.min(...scene.facts.map(fact => readNumber(fact, 'opacity')));
-      const letterOpacity = Math.min(...scene.letters.map(letter => readNumber(letter, 'opacity')));
-      const held = opacity >= 0.99 && wordOpacity >= 0.99 && wordsAligned &&
-        readNumber(scene.body, 'opacity') >= 0.99 && factsOpacity >= 0.99 &&
-        readNumber(scene.frame, 'opacity') >= 0.99 && letterOpacity >= 0.99;
-      scene.stage.dataset.scVerifyState = `${scene.mode}:${held ? 'held' : opacity > 0.01 ? 'handoff' : 'offstage'}`;
-      scene.stage.dataset.scVerifyHold = String(held);
+      const held = opacity >= 0.99 && readNumber(scene.body, 'opacity') >= 0.99 &&
+        readNumber(scene.frame, 'opacity') >= 0.99 &&
+        scene.words.every(word => readNumber(word, 'opacity') >= 0.99 &&
+          Math.abs(readNumber(word, 'y')) < 0.5 && Math.abs(readNumber(word, 'yPercent')) < 0.5 &&
+          Math.abs(readNumber(word, 'x')) < 0.5) &&
+        scene.facts.every(fact => readNumber(fact, 'opacity') >= 0.99) &&
+        scene.letters.every(letter => readNumber(letter, 'opacity') >= 0.99);
+      const state = `${scene.mode}:${held ? 'held' : opacity > 0.01 ? 'handoff' : 'offstage'}`;
+      const data = scene.stage.dataset;
+      if (data.scVerifyState !== state) data.scVerifyState = state;
+      if (data.scVerifyHold !== String(held)) data.scVerifyHold = String(held);
       if (opacity > 0.5) dominant = scene;
     });
-    story.dataset.reelShot = dominant?.section.id || 'opening';
+    const shot = dominant?.section.id || 'opening';
+    if (story.dataset.reelShot !== shot) story.dataset.reelShot = shot;
     if (dominant && reel.scrollTrigger?.isActive && announced !== dominant.section.id) {
       announced = dominant.section.id;
       window.dispatchEvent(new CustomEvent('bhashayantra:active-section', { detail: announced }));
@@ -219,7 +228,7 @@ export function installProductReel(story: HTMLDivElement, mobile: boolean) {
     id: 'bhashayantra-product-reel',
     trigger: story,
     animation: reel,
-    start: 'top 16%',
+    start: () => `top ${lead * chapterTravel() / scenes.length}px`,
     end: 'bottom bottom',
     scrub: true,
     onUpdate: publishState,

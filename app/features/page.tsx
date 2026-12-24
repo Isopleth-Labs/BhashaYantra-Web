@@ -18,7 +18,7 @@ export default function FeaturesPage() {
       variant="features"
       eyebrow="Features & compatibility"
       title="Your layout. Clear compatibility."
-      intro="Choose Hindi or English input, review verified conversion coverage, and explore the tools available in the Windows workstation."
+      intro="Choose Hindi or English input, review verified conversion coverage, and explore the tools available in the browser Workstation."
     >
       <section className="info-section" aria-labelledby="features-input-title">
         <div className="info-section-heading">
@@ -82,7 +82,7 @@ export default function FeaturesPage() {
             return <article key={name}><Icon className="info-module-icon" size={25} aria-hidden="true" /><div><h3>{name}</h3><p>{body}</p></div></article>;
           })}
         </div>
-        <Link className="info-feature-link" href="/product">See the Windows workstation <ArrowRight size={18} aria-hidden="true" /></Link>
+        <Link className="info-feature-link" href="/product">See the browser Workstation <ArrowRight size={18} aria-hidden="true" /></Link>
       </section>
 
       <section className="info-notice" aria-labelledby="features-availability-title">
@@ -93,7 +93,7 @@ export default function FeaturesPage() {
       <section className="info-final-cta" aria-labelledby="features-plans-title">
         <div>
           <h2 id="features-plans-title">The complete personal workstation.</h2>
-          <p>Plans start at {productPlans[0].price} for {productPlans[0].period} on one registered Windows device.</p>
+          <p>Plans start at {productPlans[0].price} for {productPlans[0].period} on one registered device.</p>
         </div>
         <Link className="info-primary" href="/buy">Compare plans <ArrowRight size={18} aria-hidden="true" /></Link>
       </section>
