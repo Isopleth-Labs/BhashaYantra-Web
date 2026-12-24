@@ -1,7 +1,7 @@
 import { ArrowUp, ArrowUpRight } from '@phosphor-icons/react/dist/ssr';
 import Image from 'next/image';
 import { Brand } from './brand';
-import { FooterScene } from './footer-scene';
+import { DeferredScene } from './deferred-scene';
 import styles from './site-footer.module.css';
 
 const groups = [
@@ -13,7 +13,7 @@ const groups = [
 export function SiteFooter() {
   return (
     <footer id="site-footer" role="contentinfo" aria-label="BhashaYantra footer" className={styles.footer}>
-      <FooterScene className={styles.canvas}>
+      <DeferredScene scene="footer" className={styles.canvas}>
         <div className={styles.content} data-footer-content>
           <div className={styles.navigationLayout}>
             <div className={styles.operator} data-footer-reveal>
@@ -51,7 +51,7 @@ export function SiteFooter() {
             <Image src="/footer-painted-courtyard-v10.webp?v=bccf53ba" alt="" width={2172} height={724} sizes="(max-width: 767px) 158vw, 100vw" unoptimized className={styles.artImage} />
           </div>
         </div>
-      </FooterScene>
+      </DeferredScene>
     </footer>
   );
 }

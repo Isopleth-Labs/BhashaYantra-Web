@@ -1,3 +1,5 @@
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { sites } from '@openai/sites-vite-plugin';
 import tailwindcss from '@tailwindcss/postcss';
 import vinext from 'vinext';
@@ -8,6 +10,10 @@ const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
   '00000000-0000-4000-8000-000000000000';
 
 const { d1, r2 } = hostingConfig;
+
+// ThreeUI exports its component, but keeps the shader constants internal.
+// Resolve the installed copy so the two paths cannot drift to different artwork.
+const threeUi = dirname(createRequire(import.meta.url).resolve('@designcodeio/threeui/package.json'));
 
 // macOS Seatbelt blocks FSEvents, so Codex previews need polling for HMR.
 const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === 'seatbelt';
@@ -51,6 +57,11 @@ export default defineConfig(async ({ command, isPreview }) => {
   });
 
   return {
+    resolve: {
+      alias: {
+        '@designcodeio/threeui/lib-dist/shaders/liquid-form/liquidFormShaders.js': join(threeUi, 'lib-dist/shaders/liquid-form/liquidFormShaders.js'),
+      },
+    },
     ...(useNodeDevelopment ? {
       cacheDir: 'node_modules/.vite-bhashayantra-dev',
       optimizeDeps: { holdUntilCrawlEnd: false },

@@ -16,23 +16,21 @@ function ScrollTimelineSync({ reduceMotion }: { reduceMotion: boolean }) {
     const previousScrollBehavior = root.style.scrollBehavior;
     root.style.scrollBehavior = 'auto';
 
-    let chapterSnapping: ReturnType<typeof installChapterSnapping>;
     const locomotive = new LocomotiveScroll({
       lenisOptions: {
         anchors: reduceMotion ? { offset: -84 } : false,
         autoRaf: false,
         lerp: 0.085,
-        smoothWheel: !reduceMotion,
+        smoothWheel: false,
         stopInertiaOnNavigate: reduceMotion,
         syncTouch: false,
-        virtualScroll: input => chapterSnapping?.consumeInput(input) ?? true,
       },
       scrollCallback: () => ScrollTrigger.update(),
       initCustomTicker: (render) => gsap.ticker.add(render),
       destroyCustomTicker: (render) => gsap.ticker.remove(render),
     });
 
-    if (!reduceMotion) chapterSnapping = installChapterSnapping(locomotive);
+    const chapterSnapping = reduceMotion ? undefined : installChapterSnapping(locomotive);
 
     gsap.ticker.lagSmoothing(0);
     ScrollTrigger.refresh();

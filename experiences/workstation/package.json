@@ -23,10 +23,10 @@
     "@supabase/supabase-js": "2.112.0",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
-    "docx": "9.7.1",
+    "docx": "9.16.2",
     "jszip": "3.10.1",
     "lucide-react": "1.28.0",
-    "motion": "13.1.1",
+    "motion": "15.0.2",
     "prosemirror-commands": "1.7.2",
     "prosemirror-history": "1.5.2",
     "prosemirror-keymap": "1.2.3",
@@ -48,7 +48,7 @@
     "@vitejs/plugin-react": "6.0.5",
     "tailwindcss": "4.3.3",
     "typescript": "7.0.2",
-    "vite": "8.2.4",
+    "vite": "8.2.6",
     "vitest": "4.1.12"
   }
 }

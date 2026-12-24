@@ -222,3 +222,13 @@
   .inclusions { padding: 20px 18px; }
   .assurance { flex-direction: column; align-items: flex-start; }
 }
+
+/* At full desktop width the card interiors are fixed by the grid.
+   Reuse the same gradient + metal texture rasterized together at 1x.
+   Leave the original scalable composition on narrow and high-DPI screens. */
+@media (min-width: 1300px) and (max-resolution: 1dppx) and (prefers-reduced-motion: no-preference) {
+  /* Keep the inset highlight above the texture, as on the original card. */
+  .card { background: #131310 url('/pricing-matte-standard.png') center / 100% 100% no-repeat; }
+  .featured { background-color: #181813; background-image: url('/pricing-matte-featured.png'); }
+  .card::before { content: none; background-image: none; }
+}

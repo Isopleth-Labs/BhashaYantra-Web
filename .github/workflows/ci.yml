@@ -9,49 +9,239 @@ concurrency:
   group: website-checks-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  source-and-build:
+  change-scope:
+    name: Classify PR changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      application_required: ${{ steps.scope.outputs.application_required }}
+      docker_required: ${{ steps.scope.outputs.docker_required }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Select checks from changed paths
+        id: scope
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          application_required=false
+          docker_required=false
+          full_suite=false
+          changed_files="$RUNNER_TEMP/ci-changed-files"
+
+          # Compare the test merge with its verified first parent. Disabling
+          # rename detection includes both sides of a file move.
+          if [[ "$EVENT_NAME" == pull_request && -n "$BASE_SHA" ]] &&
+             [[ "$(git rev-parse HEAD^1)" == "$BASE_SHA" ]] &&
+             git diff --no-renames --name-only -z "$BASE_SHA" HEAD -- > "$changed_files" &&
+             [[ -s "$changed_files" ]]; then
+            while IFS= read -r -d '' file; do
+              case "$file" in
+                .github/workflows/ci.yml|.github/actions/*)
+                  category=ci ;;
+                .github/workflows/*|.github/dependabot.yml|.github/CODEOWNERS|\
+                .github/PULL_REQUEST_TEMPLATE.md|.github/PULL_REQUEST_TEMPLATE/*.md|\
+                .github/ISSUE_TEMPLATE/*.md|.github/ISSUE_TEMPLATE/*.yml|.github/ISSUE_TEMPLATE/*.yaml)
+                  category=github ;;
+                .github/*)
+                  category=unknown ;;
+                README.md|CONTRIBUTING.md|CHANGELOG.md|ROADMAP.md|SUPPORT.md|docs/*.md)
+                  category=docs ;;
+                *)
+                  case "${file##*/}" in
+                    package.json|package-lock.json|npm-shrinkwrap.json|.npmrc|yarn.lock|pnpm-lock.yaml)
+                      category=dependencies ;;
+                    Dockerfile|Dockerfile.*|*.Dockerfile|.dockerignore|*.dockerignore|\
+                    compose.yml|compose.yaml|compose.*.yml|compose.*.yaml|\
+                    docker-compose.yml|docker-compose.yaml|docker-compose.*.yml|docker-compose.*.yaml)
+                      category=docker ;;
+                    *)
+                      case "$file" in
+                        docker/*|containers/*) category=docker ;;
+                        app/*|backend/*|experiences/workstation/*|public/*|scripts/*|vendor/*|\
+                        *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.css|*.scss|*.sql|*.html)
+                          category=code ;;
+                        *) category=unknown ;;
+                      esac ;;
+                  esac ;;
+              esac
+
+              printf '%s %q\n' "$category" "$file"
+              case "$category" in
+                code|dependencies) application_required=true ;;
+                ci|unknown)
+                  application_required=true
+                  full_suite=true ;;
+                docker) docker_required=true ;;
+              esac
+            done < "$changed_files"
+          else
+            # Pushes and unverified diffs run the full suite.
+            application_required=true
+            full_suite=true
+          fi
+
+          if [[ "$full_suite" == true && "$docker_required" == false ]]; then
+            tracked_files="$RUNNER_TEMP/ci-tracked-files"
+            git ls-files -z > "$tracked_files"
+            while IFS= read -r -d '' file; do
+              case "${file##*/}" in
+                .dockerignore|*.dockerignore) ;;
+                Dockerfile|Dockerfile.*|*.Dockerfile|\
+                compose.yml|compose.yaml|compose.*.yml|compose.*.yaml|\
+                docker-compose.yml|docker-compose.yaml|docker-compose.*.yml|docker-compose.*.yaml)
+                  docker_required=true
+                  break ;;
+              esac
+            done < "$tracked_files"
+          fi
+
+          printf 'application_required=%s\ndocker_required=%s\n' \
+            "$application_required" "$docker_required" >> "$GITHUB_OUTPUT"
+          printf 'Application checks: %s\nDocker checks: %s\n' "$application_required" "$docker_required"
+  source-checks:
+    name: Repository safety and application tests
+    needs: change-scope
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: ${{ needs.change-scope.outputs.application_required == 'true' && 'npm' || '' }}
+          cache-dependency-path: |
+            package-lock.json
+            experiences/workstation/package-lock.json
+      - run: node --test scripts/repository-safety.test.mjs
+      - run: node scripts/repository-safety.mjs --tracked
+      - if: ${{ needs.change-scope.outputs.application_required == 'true' }}
+        run: node scripts/setup-local.mjs
+      - if: ${{ needs.change-scope.outputs.application_required == 'true' }}
+        run: npm ci
+      - if: ${{ needs.change-scope.outputs.application_required == 'true' }}
+        run: npm run workstation:install
+      # npm ci removes node_modules, so restore ESLint results after install.
+      - name: Restore ESLint results
+        if: ${{ needs.change-scope.outputs.application_required == 'true' }}
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: node_modules/.cache/eslint/
+          key: eslint-${{ runner.os }}-${{ runner.arch }}-node22-${{ hashFiles('package.json', 'package-lock.json', 'experiences/workstation/package-lock.json', 'eslint.config.mjs', '**/tsconfig.json', 'next.config.ts', 'app/**/page.*', 'pages/**') }}-${{ github.sha }}
+          restore-keys: |
+            eslint-${{ runner.os }}-${{ runner.arch }}-node22-${{ hashFiles('package.json', 'package-lock.json', 'experiences/workstation/package-lock.json', 'eslint.config.mjs', '**/tsconfig.json', 'next.config.ts', 'app/**/page.*', 'pages/**') }}-
+      # Keep the same checks as npm run check, with CI-only ESLint caching.
+      - name: Run source checks
+        if: ${{ needs.change-scope.outputs.application_required == 'true' }}
+        shell: bash
+        run: |
+          npm run typecheck
+          npm run lint -- --cache --cache-strategy content --cache-location node_modules/.cache/eslint/
+          npm test
+          npm run backend:check
+          node scripts/repository-safety.mjs
+          npm run security:client
+          npm run workstation:check
+  production-build:
+    name: Production build and artifact checks
+    needs: change-scope
+    if: ${{ needs.change-scope.outputs.application_required == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
-      - run: node --test scripts/repository-safety.test.mjs
-      - run: node scripts/repository-safety.mjs --tracked
+          cache-dependency-path: |
+            package-lock.json
+            experiences/workstation/package-lock.json
       - run: node scripts/setup-local.mjs
       - run: npm ci
       - run: npm run workstation:install
-      # Includes isolated backend types, source integrity and mocked handler tests.
-      # Never links/deploys or runs migrations against the hosted project.
-      - run: npm run check
       - run: npm run build
       - run: npm run security:built
+  docker-checks:
+    name: Docker configuration checks
+    needs: change-scope
+    if: ${{ needs.change-scope.outputs.docker_required == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check Dockerfiles and Compose configuration
+        shell: bash
+        run: |
+          tracked_files="$RUNNER_TEMP/docker-tracked-files"
+          git ls-files -z > "$tracked_files"
+          while IFS= read -r -d '' file; do
+            case "${file##*/}" in
+              .dockerignore|*.dockerignore) ;;
+              Dockerfile|Dockerfile.*|*.Dockerfile)
+                docker build --check --file "./$file" . ;;
+              compose.yml|compose.yaml|compose.*.yml|compose.*.yaml|\
+              docker-compose.yml|docker-compose.yaml|docker-compose.*.yml|docker-compose.*.yaml)
+                docker compose --file "./$file" config --quiet ;;
+            esac
+          done < "$tracked_files"
+  # Keep the name required by the branch rules.
+  source-and-build:
+    needs: [change-scope, source-checks, production-build, docker-checks]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require all selected checks to pass
+        shell: bash
+        env:
+          SCOPE_RESULT: ${{ needs.change-scope.result }}
+          SOURCE_RESULT: ${{ needs.source-checks.result }}
+          APPLICATION_REQUIRED: ${{ needs.change-scope.outputs.application_required }}
+          BUILD_RESULT: ${{ needs.production-build.result }}
+          DOCKER_REQUIRED: ${{ needs.change-scope.outputs.docker_required }}
+          DOCKER_RESULT: ${{ needs.docker-checks.result }}
+        run: |
+          printf 'Source checks: %s\nProduction build: %s\nDocker checks: %s\n' \
+            "$SOURCE_RESULT" "$BUILD_RESULT" "$DOCKER_RESULT"
+          [[ "$SCOPE_RESULT" == success && "$SOURCE_RESULT" == success ]]
+          [[ "$APPLICATION_REQUIRED:$BUILD_RESULT" == true:success ||
+             "$APPLICATION_REQUIRED:$BUILD_RESULT" == false:skipped ]]
+          [[ "$DOCKER_REQUIRED:$DOCKER_RESULT" == true:success ||
+             "$DOCKER_REQUIRED:$DOCKER_RESULT" == false:skipped ]]
   dependency-audit:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        id: node
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm audit --audit-level=low
-      - run: npm audit --omit=dev --audit-level=low
-      - run: npm run workstation:install
-      - run: npm audit --prefix experiences/workstation --audit-level=low
-      - run: npm audit --prefix experiences/workstation --omit=dev --audit-level=low
+      - run: npm audit --package-lock-only --audit-level=low
+      - if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        run: npm audit --package-lock-only --omit=dev --audit-level=low
+      - if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        run: npm audit --prefix experiences/workstation --package-lock-only --audit-level=low
+      - if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        run: npm audit --prefix experiences/workstation --package-lock-only --omit=dev --audit-level=low
   secret-scan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -73,7 +263,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Validate workflow syntax and security

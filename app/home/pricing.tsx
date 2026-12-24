@@ -3,15 +3,15 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { CinematicHeading } from './cinematic-type';
 import { plans } from './data';
-import { PricingScene } from './pricing-scene';
+import { DeferredScene } from './deferred-scene';
 import styles from './pricing.module.css';
 
-const included = ['Typing, practice and test tools', 'One registered Windows device', 'One named individual'] as const;
+const included = ['Typing, practice and test tools', 'One registered device', 'One named individual'] as const;
 
 export function Pricing() {
   return (
     <section id="plans" data-section="plans" aria-labelledby="pricing-title" className={styles.section}>
-      <PricingScene className={styles.container}>
+      <DeferredScene scene="pricing" className={styles.container}>
         <div data-pricing-intro className={styles.intro}>
           <figure className={styles.keeperStage} aria-hidden="true">
             <div data-pricing-keeper className={styles.keeperArrival}>
@@ -37,7 +37,7 @@ export function Pricing() {
               className={styles.heading}
             />
             <p className={styles.description}>
-              Individual Windows licences for one registered device. Prices are in INR, with digital delivery after successful payment.
+              Individual Workstation licences for one registered device. Prices are in INR, with digital delivery after successful payment.
             </p>
           </header>
         </div>
@@ -78,7 +78,7 @@ export function Pricing() {
 
         <div className={styles.inclusions}>
           <div className={styles.includedHeading}>
-            <Image src="/bhashayantra-medallion.png" alt="" width={36} height={36} />
+            <Image unoptimized src="/bhashayantra-medallion.lossless.webp" alt="" width={36} height={36} />
             <p className={styles.includedLabel}>Included with every licence</p>
           </div>
           <ul className={styles.featureList}>
@@ -93,7 +93,7 @@ export function Pricing() {
           <span>Digital delivery only</span>
           <span>Support by Isopleth Labs</span>
         </div>
-      </PricingScene>
+      </DeferredScene>
     </section>
   );
 }
