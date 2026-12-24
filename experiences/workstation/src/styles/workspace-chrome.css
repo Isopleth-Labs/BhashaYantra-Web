@@ -176,7 +176,7 @@ body:has(.app-frame) { min-width: 0; }
 @media screen and (max-width: 1100px) and (pointer: coarse) {
   /* Keep the toolbar out of the tap path as focus moves from the editor
      to Show Keyboard and then to a key, before the click is dispatched. */
-  .app-frame:has(:is(textarea, input):focus, .typing-actions:focus-within, .virtual-keyboard:focus-within, .titan-keyboard:focus-within)
+  .app-frame:has(:is(textarea, input):focus, .typing-actions:focus-within, .virtual-keyboard:focus-within, .titan-actions:focus-within, .titan-keyboard:focus-within)
     .workspace-topbar { position: relative; }
 }
 .app-frame .sidebar .nav-item:hover:not(.active), .workspace-header-disclosure > summary:hover, .app-frame .workspace-header-actions .app-button:hover { color: var(--foreground); background: color-mix(in srgb, var(--primary) 7%, var(--surface)); }

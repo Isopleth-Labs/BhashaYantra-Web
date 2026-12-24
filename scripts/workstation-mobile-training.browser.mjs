@@ -56,26 +56,29 @@ test('short landscape keeps Typing tests visible and the focused editor reachabl
   }, null, { timeout: 3000 });
 });
 
-test('Shift receives the entire tap as focus leaves the practice editor', async t => {
+test('Shift and Virtual keyboard receive taps as focus leaves the practice editor', async t => {
   const page = await openTraining(t, 568, 320);
   await page.getByRole('button', { name: 'Typing tests', exact: true }).tap();
   await page.getByLabel('Hindi input method').selectOption('layout');
   await page.getByRole('button', { name: 'Start practice' }).tap();
-  await page.getByRole('button', { name: 'Virtual keyboard' }).tap();
+  const toggle = page.getByRole('button', { name: 'Virtual keyboard' });
+  await toggle.tap();
   const shift = page.locator('.titan-keyboard').getByRole('button', { name: 'Shift' });
-  await page.locator('.titan-editor').focus();
-  const point = await shift.evaluate(el => {
-    // Place Shift inside the band a returning sticky toolbar would cover.
-    const band = document.querySelector('.workspace-topbar').offsetHeight;
-    window.scrollBy({ top: el.getBoundingClientRect().bottom - band, behavior: 'instant' });
-    const r = el.getBoundingClientRect();
-    const x = r.left + r.width / 2, y = r.top + r.height / 2;
-    return document.activeElement.matches('.titan-editor') && y < band &&
-      document.elementFromPoint(x, y) === el ? { x, y } : null;
-  });
-  assert.ok(point, 'Shift must be reachable with the editor focused');
-  await page.touchscreen.tap(point.x, point.y);
-  assert.equal(await shift.getAttribute('aria-pressed'), 'true');
+  for (const [button, name, pressed] of [[shift, 'Shift', 'true'], [toggle, 'Virtual keyboard', 'false']]) {
+    await page.locator('.titan-editor').focus();
+    const point = await button.evaluate(el => {
+      // A sticky toolbar returning during the tap would cover this point.
+      const band = document.querySelector('.workspace-topbar').offsetHeight;
+      window.scrollBy({ top: el.getBoundingClientRect().bottom - band, behavior: 'instant' });
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      return document.activeElement.matches('.titan-editor') && y < band &&
+        document.elementFromPoint(x, y) === el ? { x, y } : null;
+    });
+    assert.ok(point, name + ' must be reachable with the editor focused');
+    await page.touchscreen.tap(point.x, point.y);
+    assert.equal(await button.getAttribute('aria-pressed'), pressed, name + ' missed the tap');
+  }
 });
 
 test('portrait Exam Practice exposes the last passage without a nested scroll trap', async t => {
