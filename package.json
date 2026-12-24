@@ -29,6 +29,7 @@
     "@designcodeio/threeui": "^1.1.0",
     "@gsap/react": "^2.1.2",
     "@phosphor-icons/react": "^2.1.10",
+    "@supabase/supabase-js": "^2.121.0",
     "animejs": "^4.5.0",
     "gsap": "^3.15.0",
     "locomotive-scroll": "^5.0.1",
