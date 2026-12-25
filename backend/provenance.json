@@ -207,6 +207,11 @@
       "importedSha256": "26dc5a3e1e80dea53d208e6663ae6f33591408586a399029903adb2674c45155"
     },
     {
+      "path": "supabase/migrations/20261224211500_protect_paid_renewals.sql",
+      "sourceSha256": null,
+      "importedSha256": "b928a9e43a432bbaa887ad56ac13248bce7207490a46b1285cc79a427e983dc0"
+    },
+    {
       "path": "supabase/migrations/meta/20260803092709_snapshot.json",
       "sourceSha256": "ac41b2ade12182eef1d82a67bafc903e952fe64c8bb28ceb141fcfdf16c6aefb",
       "importedSha256": "ac41b2ade12182eef1d82a67bafc903e952fe64c8bb28ceb141fcfdf16c6aefb"

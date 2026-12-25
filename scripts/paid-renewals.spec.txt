@@ -1,0 +1,67 @@
+# PostgreSQL isolationtester input for a disposable, migrated local Supabase
+# database only. Run with isolationtester < scripts/paid-renewals.spec.txt.
+# Both second-session calls must wait until the first transaction commits.
+# Require no errors and a true value in every result column.
+setup
+{
+  insert into auth.users (id,email,raw_user_meta_data)
+  select uid, nickname || '@example.invalid', jsonb_build_object('username',nickname,'account_role','student')
+    from (values ('ba130000-0000-4000-8000-000000000001'::uuid,'v13-permanent'),
+                 ('ba130000-0000-4000-8000-000000000002'::uuid,'v13-renewal')) f(uid,nickname);
+
+  update public.profiles set account_status='active', plan_tier='pro',
+    trial_ends_at=case when user_id='ba130000-0000-4000-8000-000000000002'
+      then timestamptz '2099-01-01 00:00:00+00' end,
+    device_limit=case when user_id='ba130000-0000-4000-8000-000000000001' then 15 else 2 end
+  where user_id in ('ba130000-0000-4000-8000-000000000001','ba130000-0000-4000-8000-000000000002');
+
+  insert into public.payment_orders
+    (id,user_id,plan_code,provider_link_id,amount_paise,duration_days,status)
+  values
+    ('ba130000-0000-4000-8000-000000000011','ba130000-0000-4000-8000-000000000001','exam-30','spec-permanent',14900,30,'link_created'),
+    ('ba130000-0000-4000-8000-000000000012','ba130000-0000-4000-8000-000000000002','exam-30','spec-first',14900,30,'link_created'),
+    ('ba130000-0000-4000-8000-000000000013','ba130000-0000-4000-8000-000000000002','exam-90','spec-next',34900,90,'link_created');
+}
+
+teardown
+{
+  delete from auth.users where
+    (id='ba130000-0000-4000-8000-000000000001' and email='v13-permanent@example.invalid')
+    or (id='ba130000-0000-4000-8000-000000000002' and email='v13-renewal@example.invalid');
+}
+
+session "first"
+setup { set timezone='UTC'; }
+step "permanent" {
+  select not activated and entitlement_expires_at is null as no_expiry
+  from public.activate_paid_plan('ba130000-0000-4000-8000-000000000011','spec-permanent',now());
+}
+step "hold" { begin; }
+step "first_payment" {
+  select activated and entitlement_expires_at='2099-01-31 00:00+00' as first_grant
+  from public.activate_paid_plan('ba130000-0000-4000-8000-000000000012','spec-first',now());
+}
+step "release" { commit; }
+step "check" {
+  select
+    (select trial_ends_at is null and device_limit=15 and plan_tier='pro' and account_status='active'
+       from public.profiles where user_id='ba130000-0000-4000-8000-000000000001') as permanent_intact,
+    (select trial_ends_at='2099-05-01 00:00+00' and device_limit=2
+       from public.profiles where user_id='ba130000-0000-4000-8000-000000000002') as exactly_120_days,
+    (select count(*)=3 from public.payment_orders where status='paid'
+       and provider_link_id in ('spec-permanent','spec-first','spec-next')) as settled;
+}
+
+session "second"
+setup { set timezone='UTC'; }
+step "duplicate" {
+  select not activated and entitlement_expires_at='2099-01-31 00:00+00' as duplicate_ignored
+  from public.activate_paid_plan('ba130000-0000-4000-8000-000000000012','spec-first',now());
+}
+step "second_payment" {
+  select activated and entitlement_expires_at='2099-05-01 00:00+00' as renewed_once
+  from public.activate_paid_plan('ba130000-0000-4000-8000-000000000013','spec-next',now());
+}
+
+permutation "permanent" "hold" "first_payment" "duplicate" "release" "second_payment" "check"
+permutation "permanent" "hold" "first_payment" "second_payment" "release" "duplicate" "check"

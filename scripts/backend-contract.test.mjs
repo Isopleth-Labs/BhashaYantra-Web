@@ -7,6 +7,33 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { backendSourcePaths } from './backend-source-policy.mjs';
 
+// Offline source contracts. The two-session PostgreSQL test is in paid-renewals.spec.txt.
+const renewal = readFileSync('backend/supabase/migrations/20261224211500_protect_paid_renewals.sql', 'utf8')
+  .replaceAll('\r\n', '\n');
+const activation = renewal.split('$function$')[1];
+
+test('paid activation matches the verified production body and remains service-only', () => {
+  assert.equal(createHash('sha256').update(activation).digest('hex'),
+    '8c78ccbee14886e0a32e83a091c7dd30e08def19387faf1d5a4864564a378e0d');
+  assert.match(renewal, /SECURITY DEFINER\s+SET search_path TO ''/);
+  assert.match(renewal, /revoke execute .* from public, anon, authenticated;\s+grant execute .* to service_role;\s*$/);
+});
+
+test('active permanent Pro is settled without dating access or changing existing device allowances', () => {
+  assert.match(activation, /account_status is not distinct from 'active'\s+and plan_tier is not distinct from 'pro'\s+and trial_ends_at is null/);
+  assert.match(activation, /if not permanent_pro then\s+next_expiry := greatest\(now\(\), coalesce\(current_expiry, now\(\)\)\)/);
+  assert.match(activation, /update public\.payment_orders[\s\S]*if permanent_pro then\s+return query select false, null::timestamptz;\s+return;\s+end if;\s+update public\.profiles/);
+  assert.doesNotMatch(activation, /device_limit|registered_devices/);
+});
+
+test('duplicate activation checks the locked order and returns its recorded expiry before granting', () => {
+  assert.match(activation, /where id = p_order_id\s+for update;[\s\S]*provider_link_id is distinct from p_provider_link_id[\s\S]*if target_order.status = 'paid' then\s+return query select false, target_order.entitlement_expires_at;\s+return;[\s\S]*from public\.profiles/);
+});
+
+test('concurrent renewals lock the account before calculating additive duration', () => {
+  assert.match(activation, /select trial_ends_at,[\s\S]*from public\.profiles\s+where user_id = target_order.user_id\s+for update;[\s\S]*next_expiry := [^;]*\+ make_interval\(days => target_order.duration_days\);[\s\S]*trial_ends_at = next_expiry\s+where user_id = target_order.user_id;/);
+});
+
 // Execute the reviewed handlers, never a deployed service. The Redis stand-in
 // below models observable protocol responses; it does not execute/certify Lua,
 // gateway JWT verification, SQL/RLS or a provider's real acceptance/delivery.
