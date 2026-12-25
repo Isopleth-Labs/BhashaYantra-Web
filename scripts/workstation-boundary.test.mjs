@@ -88,10 +88,105 @@ test('the normal website launch uses the authenticated workstation in every buil
       if (name === './workspace.module.css') return { default: {} };
       throw new Error('Unexpected workspace dependency');
     } });
+    assert.equal(exports.viewport.interactiveWidget, 'resizes-content',
+      'the host document must let the software keyboard resize the iframe');
     const tree = exports.default();
     const frame = tree.props.children;
     assert.equal(frame.type, 'iframe');
     assert.equal(frame.props.src, '/workstation/index.html');
     assert.equal(frame.props.allow, "microphone 'self'");
   }
+});
+
+test('the standalone Workstation also opts into keyboard resize and loads the editor handler', async () => {
+  const html = await readFile(new URL('../experiences/workstation/index.html', import.meta.url), 'utf8');
+  const viewport = html.match(/<meta\b[^>]*\bname="viewport"[^>]*>/i)?.[0];
+  assert.match(viewport ?? '', /\binteractive-widget=resizes-content\b/);
+  assert.match(html, /<script\b(?=[^>]*\bsrc="\/workstation\/editor-viewport\.js")(?=[^>]*\btype="module")[^>]*>/i);
+});
+
+const editorViewportUrl = new URL('../experiences/workstation/public/editor-viewport.js', import.meta.url);
+
+function installEditorViewport(source, {
+  coarse = true, width = 1100, inWorkstation = true, textarea = true,
+  box = { top: 200, bottom: 450 },
+} = {}) {
+  const viewport = { width, coarse };
+  const scrolls = [];
+  const window = { innerHeight: 600, addEventListener: (type, listener) => events.set(type, listener) };
+  const events = new Map();
+  const frame = {};
+  class TextArea {
+    value = 'नमस्ते';
+    selectionStart = 1;
+    selectionEnd = 3;
+    closest(selector) { return selector === '.app-frame' && inWorkstation ? frame : null; }
+    getBoundingClientRect() { return box; }
+    scrollIntoView(options) { scrolls.push({ ...options }); }
+  }
+  const focused = textarea ? new TextArea() : {};
+  const document = { activeElement: focused };
+  vm.runInNewContext(source, { window, document, HTMLTextAreaElement: TextArea, matchMedia(query) {
+    // Model only the pointer and width predicates used by this script.
+    assert.match(query, /\(pointer:\s*coarse\)/);
+    const maxWidth = Number(query.match(/\(max-width:\s*(\d+)px\)/)?.[1]);
+    assert.ok(Number.isFinite(maxWidth));
+    return { get matches() { return viewport.coarse && viewport.width <= maxWidth; } };
+  } }, { filename: editorViewportUrl.pathname });
+  return {
+    viewport, document, focused, scrolls,
+    resize(height) {
+      window.innerHeight = height;
+      events.get('resize')();
+    },
+  };
+}
+
+test('touch viewport shrink recenters a clipped, previously visible editor and preserves its selection', async t => {
+  const source = await readFile(editorViewportUrl, 'utf8');
+  for (const [edge, box] of [
+    ['bottom', { top: 200, bottom: 450 }],
+    ['top', { top: -10, bottom: 100 }],
+    ['previous bottom by one pixel', { top: 599, bottom: 700 }],
+  ]) {
+    await t.test(edge, () => {
+      const { document, focused, resize, scrolls } = installEditorViewport(source, { box });
+      resize(400);
+      assert.deepEqual(scrolls, [{ block: 'center', inline: 'nearest', behavior: 'instant' }]);
+      assert.equal(document.activeElement, focused);
+      assert.deepEqual([focused.value, focused.selectionStart, focused.selectionEnd], ['नमस्ते', 1, 3]);
+    });
+  }
+});
+
+test('viewport changes leave unrelated or still-visible controls alone', async t => {
+  const source = await readFile(editorViewportUrl, 'utf8');
+  for (const [scenario, options, height] of [
+    ['fine pointer', { coarse: false }, 400],
+    ['just beyond tablet width', { width: 1101 }, 400],
+    ['outside the Workstation', { inWorkstation: false }, 400],
+    ['focused control is not a textarea', { textarea: false }, 400],
+    ['textarea fits exactly', { box: { top: 0, bottom: 400 } }, 400],
+    ['textarea was below the old viewport', { box: { top: 600, bottom: 650 } }, 400],
+    ['textarea was above the old viewport', { box: { top: -90, bottom: 0 } }, 400],
+    ['height unchanged', { box: { top: 500, bottom: 700 } }, 600],
+    ['height increased', { box: { top: 500, bottom: 700 } }, 650],
+  ]) {
+    await t.test(scenario, () => {
+      const { resize, scrolls } = installEditorViewport(source, options);
+      resize(height);
+      assert.deepEqual(scrolls, []);
+    });
+  }
+});
+
+test('the next resize uses the most recent height even after a resize outside touch layout', async () => {
+  const source = await readFile(editorViewportUrl, 'utf8');
+  const { viewport, resize, scrolls } = installEditorViewport(source, { width: 1101 });
+  resize(350);
+  viewport.width = 1100;
+  resize(360); // Taller than 350, but shorter than the initial 600.
+  assert.deepEqual(scrolls, []);
+  resize(300);
+  assert.equal(scrolls.length, 1);
 });

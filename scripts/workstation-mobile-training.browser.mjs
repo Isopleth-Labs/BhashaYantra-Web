@@ -99,3 +99,20 @@ test('portrait Exam Practice exposes the last passage without a nested scroll tr
   assert.equal(await page.locator('.training-tools-switch').isVisible(), false);
   assert.equal(await page.locator('#root').evaluate(el => getComputedStyle(el).overflowY), 'hidden');
 });
+
+test('touch tablets switch Typing tests between document and pane scrolling at the width boundary', async t => {
+  const page = await openTraining(t, 1101, 420);
+  await page.getByRole('button', { name: 'Typing tests', exact: true }).tap();
+  const pane = page.locator('.titan-workspace');
+  await pane.waitFor();
+  const scrollOwners = () => pane.evaluate(el => ({
+    document: document.scrollingElement.scrollHeight > innerHeight,
+    pane: getComputedStyle(el).overflowY === 'auto' && el.scrollHeight > el.clientHeight,
+  }));
+
+  assert.deepEqual(await scrollOwners(), { document: false, pane: true });
+  await page.setViewportSize({ width: 1100, height: 420 });
+  assert.deepEqual(await scrollOwners(), { document: true, pane: false });
+  await page.setViewportSize({ width: 1101, height: 420 });
+  assert.deepEqual(await scrollOwners(), { document: false, pane: true });
+});
