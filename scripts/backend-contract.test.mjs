@@ -220,6 +220,19 @@ const currentProfile = overrides => ({
 });
 const translationRequest = { text: 'Hello', sourceLanguage: 'en', targetLanguage: 'hi', deviceHash };
 
+test('Google translation decodes supported entities once and preserves literal and unknown entities', async () => {
+  const source = "नमस्ते &amp;&amp; &quot;hi&#39; &lt;x&gt; &amp;lt; &amp;#39; &amp;amp; &other; &lt";
+  const app = runtime({ environment: { GOOGLE_CLOUD_TRANSLATE_KEY: 'synthetic-provider-only' },
+    network: accountNetwork({ onward: call => {
+      assert.equal(new URL(call.url).origin, 'https://translation.googleapis.com');
+      return json({ data: { translations: [{ translatedText: source }] } });
+    } }) });
+  const response = await app.invoke('translate-text', translationRequest, { authorization: 'Bearer ' + token() });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).translatedText, "नमस्ते && \"hi' <x> &lt; &#39; &amp; &other; &lt");
+});
+
+
 function accountNetwork({ profile = currentProfile(), devices = [{ user_id: userId, device_hash: deviceHash, revoked_at: null }], deviceCount, countHeader, onward } = {}) {
   return call => {
     if (call.url === `${serviceUrl}/auth/v1/user`) return json({ id: userId, email });
