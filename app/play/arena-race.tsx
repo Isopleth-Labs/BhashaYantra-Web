@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createArenaQaClient } from '../../experiences/workstation/src/data/supabase/arena-qa-client';
-import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import type { TypingLanguage } from './typing-engine';
 import { observeRaceClock, readRaceClock, type RaceClockSample } from './race-clock';
 import { compileRaceText, correctRacePrefix, raceGraphemesAt } from './race-text';
@@ -191,7 +190,7 @@ function RaceService({ api, initialIntent, onPersonalGhost }: { api: Client } & 
       } catch { /* Resume is optional. */ }
     }
     void restore();
-    const { data: { subscription } } = api.auth.onAuthStateChange((event:AuthChangeEvent, session:Session|null) => {
+    const { data: { subscription } } = api.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') {
         setSignedIn(false);
         expectedRoom.current = null;
