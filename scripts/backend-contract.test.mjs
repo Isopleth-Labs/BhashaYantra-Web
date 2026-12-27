@@ -732,7 +732,10 @@ test('current dated trials and permanent paid access retain licensed translation
       const response = await app.invoke('translate-text', translationRequest, { authorization: `Bearer ${token()}` });
       assert.equal(response.status, 200);
       assert.deepEqual(await response.json(), { translatedText: 'नमस्ते & स्वागत', provider: 'google-cloud' });
-      assert.equal(app.calls.filter(call => call.url.startsWith('https://translation.googleapis.com')).length, 1);
+      assert.equal(app.calls.filter(call => {
+        const parsed = new URL(call.url);
+        return parsed.protocol === 'https:' && parsed.hostname === 'translation.googleapis.com';
+      }).length, 1);
     });
   }
 });
