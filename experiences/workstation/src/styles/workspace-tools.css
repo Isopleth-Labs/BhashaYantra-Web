@@ -301,14 +301,14 @@
     .app-frame .typing-card .typing-panel-meta { flex-wrap: wrap; gap: 6px 12px; }
   }
 
-  @media (min-width: 821px) and (max-width: 1440px) {
+  @media (min-width: 1101px) and (max-width: 1440px) {
     .app-frame .academy-grid { grid-template-columns: 220px minmax(0, 1fr); }
     .app-frame .academy-coach { grid-template-columns: 90px minmax(0, 1fr) auto; }
     .app-frame .academy-coach .coach-settings { grid-column: 3; grid-row: 1; }
     .app-frame .academy-coach .academy-actions { display: flex; grid-column: 1 / -1; grid-row: 2; flex-wrap: wrap; justify-content: flex-end; }
   }
 
-  @media (max-width: 820px) {
+  @media (max-width: 1100px) {
     /* Practice shares the legacy exam shell. Let its stacked phone panels
        follow document flow without changing the timed-exam viewport contract. */
     #root:has(> .app-frame[data-workspace-tool="practice"] > .app-body.exam-active) { height: auto; min-height: 100dvh; overflow: visible; }

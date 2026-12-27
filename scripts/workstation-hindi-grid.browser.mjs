@@ -106,8 +106,13 @@ test('short touch screens keep the first typing line clear of the sticky toolbar
     return document.activeElement === el && document.elementFromPoint(box.left + 30, y) === el;
   }), 'the toolbar covers the first line');
   await page.setViewportSize({ width: 390, height: 844 });
+  // Rotation alone must not put the toolbar back over a focused editor.
+  assert.equal(await sticky(), 'relative');
+  await source.blur();
   assert.equal(await sticky(), 'sticky');
   await page.setViewportSize({ width: 568, height: 320 });
+  await source.focus();
+  assert.equal(await sticky(), 'relative');
   await source.blur();
   assert.equal(await sticky(), 'sticky');
 });
