@@ -691,7 +691,10 @@ test('a licensed translation requires the matching current unrevoked installatio
       const response = await app.invoke('translate-text', fixture.body ?? translationRequest, { authorization: `Bearer ${token()}` });
       assert.equal(response.status, 403);
       assert.deepEqual(await response.json(), { error: 'This device is not authorized for product access' });
-      assert.equal(app.calls.some(call => call.url.startsWith('https://translation.googleapis.com')), false);
+      assert.equal(app.calls.some(call => {
+        const parsed = new URL(call.url);
+        return parsed.protocol === 'https:' && parsed.hostname === 'translation.googleapis.com';
+      }), false);
       assert.equal(app.calls.some(call => call.url === cacheUrl), false);
     });
   }
