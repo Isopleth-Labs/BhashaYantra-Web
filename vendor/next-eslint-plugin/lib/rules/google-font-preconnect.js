@@ -38,7 +38,14 @@ var _default = (0, _definerule.defineRule)({
                 }
                 var hrefValue = attributes.value('href');
                 var preconnectMissing = !attributes.has('rel') || !attributes.hasValue('rel') || attributes.value('rel') !== 'preconnect';
-                if (typeof hrefValue === 'string' && hrefValue.startsWith('https://fonts.gstatic.com') && preconnectMissing) {
+                var isGoogleFontsGstatic = false;
+                if (typeof hrefValue === 'string') {
+                    try {
+                        var parsedHref = new URL(hrefValue);
+                        isGoogleFontsGstatic = parsedHref.protocol === 'https:' && parsedHref.hostname === 'fonts.gstatic.com';
+                    } catch (e) {}
+                }
+                if (isGoogleFontsGstatic && preconnectMissing) {
                     context.report({
                         node: node,
                         message: '`rel="preconnect"` is missing from Google Font. See: '.concat(url)
