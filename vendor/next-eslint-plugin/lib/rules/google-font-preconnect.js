@@ -38,14 +38,11 @@ var _default = (0, _definerule.defineRule)({
                 }
                 var hrefValue = attributes.value('href');
                 var preconnectMissing = !attributes.has('rel') || !attributes.hasValue('rel') || attributes.value('rel') !== 'preconnect';
-                var isGoogleFontsGstatic = false;
-                if (typeof hrefValue === 'string') {
-                    try {
-                        var parsedHref = new URL(hrefValue);
-                        isGoogleFontsGstatic = parsedHref.protocol === 'https:' && parsedHref.hostname === 'fonts.gstatic.com';
-                    } catch (e) {}
+                if (!preconnectMissing || typeof hrefValue !== 'string') {
+                    return;
                 }
-                if (isGoogleFontsGstatic && preconnectMissing) {
+                var target = URL.parse(hrefValue);
+                if (target && target.protocol === 'https:' && target.origin === 'https://fonts.gstatic.com') {
                     context.report({
                         node: node,
                         message: '`rel="preconnect"` is missing from Google Font. See: '.concat(url)
