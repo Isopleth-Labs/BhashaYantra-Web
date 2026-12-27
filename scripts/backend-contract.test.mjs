@@ -914,7 +914,7 @@ test('unavailable or malformed exact device counts never reach the licensed prov
     const response = await app.invoke('translate-text', translationRequest, { authorization: `Bearer ${token()}` });
     assert.equal(response.status, 503);
     assert.deepEqual(await response.json(), { error: 'Device licensing is unavailable' });
-    assert.equal(app.calls.some(call => call.url.startsWith('https://translation.googleapis.com')), false);
+    assert.equal(app.calls.some(call => new URL(call.url).origin === 'https://translation.googleapis.com'), false);
     assert.equal(app.calls.some(call => call.url === cacheUrl), false);
   }
 });
