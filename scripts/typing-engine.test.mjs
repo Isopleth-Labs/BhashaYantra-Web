@@ -816,7 +816,7 @@ test('Fluid keeps Unicode word identity and exact whitespace separate', () => {
   const exact = engine.createSession({ mode: 'custom', customText: passage }, 0, rules);
   assert.equal(exact.prompt, passage);
   assert.equal(engine.restartSession(exact, true).prompt, passage);
-  const wrong = engine.commitInput(exact, passage.replace('\t', ' '), 20);
+  const wrong = engine.commitInput(exact, passage.replace(/\t/g, ' '), 20);
   assert.equal(wrong.result, null);
   assert.equal(engine.commitInput(wrong, passage, 22).result.policy, engine.metricsPolicy);
   const timed = engine.createSession({ mode: 'time', durationSeconds: 1 }, 0, rules);
