@@ -48,6 +48,17 @@ test('stenography keeps the filename as text and releases replaced local playbac
   await page.getByText(/Choose a supported audio recording/).first().waitFor();
   assert.equal(await audio.evaluate(el => el.src), original);
 
+  await page.evaluate(() => {
+    const originalCreate = URL.createObjectURL;
+    URL.createObjectURL = () => {
+      URL.createObjectURL = originalCreate;
+      return 'blob:https://example.invalid/untrusted';
+    };
+  });
+  await picker.setInputFiles({ name: 'foreign.wav', mimeType: 'audio/wav', buffer: silence() });
+  await page.getByText('Unable to open local audio in this browser.').first().waitFor();
+  assert.equal(await audio.evaluate(el => el.src), original);
+
   await picker.setInputFiles({ name: 'second.wav', mimeType: 'audio/wav', buffer: silence() });
   await page.waitForFunction(first => {
     const el = document.querySelector('audio.steno-audio');

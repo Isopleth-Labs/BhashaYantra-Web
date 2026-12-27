@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { AUDIO_FILE_LIMIT, audioFileError, audioMediaType, boundWorkspaceText, codePointCaret, CUSTOM_PASSAGE_LIMIT, OFFICE_CELL_LIMIT, RECORDING_DURATION_LIMIT_MS, WORKSPACE_TEXT_LIMIT } from "./workspace-input";
+import { AUDIO_FILE_LIMIT, audioFileError, audioMediaType, boundWorkspaceText, localAudioUrl, codePointCaret, CUSTOM_PASSAGE_LIMIT, OFFICE_CELL_LIMIT, RECORDING_DURATION_LIMIT_MS, WORKSPACE_TEXT_LIMIT } from "./workspace-input";
 
 describe("workspace input limits", () => {
   it("bounds large text at the shared maximum and the explicit smaller limits", () => {
@@ -43,6 +43,16 @@ describe("workspace input limits", () => {
     for (const size of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
       expect(audioFileError({ size, type: "audio/wav", name: "empty.wav" })).toContain("non-empty");
     }
+  });
+
+  it("accepts only same-origin blob identifiers without extra paths, query strings or fragments", () => {
+    const origin = "https://example.test";
+    const url = "blob:" + origin + "/c3a95173-c191-42e6-ab45-92effb068fba";
+    expect(localAudioUrl(url, origin)).toBe(url);
+    for (const other of [
+      origin + "/lesson", "blob:https://example.test.invalid/lesson", "blob:http://example.test/lesson",
+      "blob:" + origin + "/", url + "/extra", url + "?a", url + "#b", url + "%2F", "data:text/html,hi",
+    ]) expect(localAudioUrl(other, origin)).toBeNull();
   });
 
   it("uses only an audio media type for playback, never a document type or an untyped blob", () => {

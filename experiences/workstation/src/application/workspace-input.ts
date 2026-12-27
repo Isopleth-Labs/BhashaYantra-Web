@@ -12,6 +12,15 @@ export function boundWorkspaceText(value: string, maximum = WORKSPACE_TEXT_LIMIT
   return text;
 }
 
+// Accept only a browser blob URL that round-trips as one local media identifier.
+export function localAudioUrl(url: string, origin: string): string | null {
+  const prefix = "blob:" + origin + "/";
+  const id = url.slice(prefix.length);
+  if (!/^[a-z0-9-]+$/iu.test(id)) return null;
+  const local = prefix + encodeURIComponent(id);
+  return local === url ? local : null;
+}
+
 const audioExtensions = new Map([
   ["mp3", "audio/mpeg"], ["wav", "audio/wav"], ["ogg", "audio/ogg"], ["webm", "audio/webm"],
   ["m4a", "audio/mp4"], ["aac", "audio/aac"], ["flac", "audio/flac"],
