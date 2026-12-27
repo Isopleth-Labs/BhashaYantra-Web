@@ -26,7 +26,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { SelectionGroup, SelectionSurface } from "@/components/ui/selection-surface";
 import { pauseSessionClock, readSessionClock, resumeSessionClock, sessionDeadlineMs, startSessionClock, type SessionClock } from "@/application/session-clock";
-import { AUDIO_FILE_LIMIT, audioFileError, boundWorkspaceText, RECORDING_DURATION_LIMIT_MS, WORKSPACE_TEXT_LIMIT } from "@/application/workspace-input";
+import { AUDIO_FILE_LIMIT, audioFileError, audioMediaType, boundWorkspaceText, RECORDING_DURATION_LIMIT_MS, WORKSPACE_TEXT_LIMIT } from "@/application/workspace-input";
 import {
   openWindowsSpeechSettings,
   startStenographyNarration,
@@ -117,7 +117,7 @@ export function StenographyWorkspace({ defaultLanguage }: { readonly defaultLang
   const [attempts, setAttempts] = useState<readonly StenographyAttempt[]>(loadAttempts);
   const attemptsRef = useRef(attempts);
   attemptsRef.current = attempts;
-  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [audioSource, setAudioSource] = useState<Blob | null>(null);
   const [audioName, setAudioName] = useState("");
   const [audioDuration, setAudioDuration] = useState<number>();
   const [isRecording, setIsRecording] = useState(false);
@@ -149,8 +149,8 @@ export function StenographyWorkspace({ defaultLanguage }: { readonly defaultLang
   const officialMode = officialProfile && strictExamMode;
   const transcriptEnabled = canEditTranscript(phase, sessionMode);
   const pausedDraft = sessionMode === "listen-type" && phase === "paused";
-  const audioReady = Boolean(audioUrl) || (voiceEnabled && narrationStatus.engine !== "unavailable");
-  const audioSourceStatus = audioUrl ? "native" : narrationStatus.engine;
+  const audioReady = Boolean(audioSource) || (voiceEnabled && narrationStatus.engine !== "unavailable");
+  const audioSourceStatus = audioSource ? "native" : narrationStatus.engine;
   const dictationProgress = Math.round((1 - dictationRemaining / profile.dictationSeconds) * 100);
   const refreshActiveClock = useEffectEvent(refreshSessionClock);
   const checkRecordingDeadline = useEffectEvent(enforceRecordingDeadline);
@@ -188,11 +188,17 @@ export function StenographyWorkspace({ defaultLanguage }: { readonly defaultLang
 
   useEffect(() => {
     const audio = audioRef.current;
+    if (!audio || !audioSource) return;
+    // Only the browser creates the playback URL. Never use a file name or text as a URL.
+    const url = URL.createObjectURL(audioSource);
+    audio.src = url;
     return () => {
-      audio?.pause();
-      if (audioUrl) URL.revokeObjectURL(audioUrl);
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+      URL.revokeObjectURL(url);
     };
-  }, [audioUrl]);
+  }, [audioSource]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -232,7 +238,7 @@ export function StenographyWorkspace({ defaultLanguage }: { readonly defaultLang
   async function startPlayback(epoch: number) {
     const playbackEpoch = ++playbackEpochRef.current;
     const current = () => mountedRef.current && epoch === sessionEpochRef.current && playbackEpoch === playbackEpochRef.current && phaseRef.current === "dictation";
-    if (audioUrl) {
+    if (audioSource) {
       const audio = audioRef.current;
       try {
         if (!audio) throw new Error("Audio player is not ready");
@@ -283,14 +289,14 @@ export function StenographyWorkspace({ defaultLanguage }: { readonly defaultLang
     stopPlayback(true);
     cancelHumanRecording();
     if (!preserveAudioMessage) {
-      setAudioMessage(audioUrl ? `Human recording ready: ${audioName}` : narrationStatus.engine === "unavailable" ? "Run Voice test or import a human recording before starting" : `Audio ready through ${narrationStatus.label}`);
+      setAudioMessage(audioSource ? `Human recording ready: ${audioName}` : narrationStatus.engine === "unavailable" ? "Run Voice test or import a human recording before starting" : `Audio ready through ${narrationStatus.label}`);
     }
   }
 
   function chooseProfile(nextId: string) {
     const nextProfile = STENOGRAPHY_PROFILES.find((item) => item.id === nextId) ?? profile;
-    const languageChanged = nextProfile.language !== profile.language && !audioUrl;
-    if (nextProfile.language !== profile.language && !audioUrl) {
+    const languageChanged = nextProfile.language !== profile.language && !audioSource;
+    if (nextProfile.language !== profile.language && !audioSource) {
       setNarrationStatus({ engine: "unavailable", label: "Run voice test before the session" });
     }
     setProfileId(nextProfile.id);
@@ -463,7 +469,7 @@ export function StenographyWorkspace({ defaultLanguage }: { readonly defaultLang
       return;
     }
     resetSession(profile);
-    setAudioUrl(URL.createObjectURL(file));
+    setAudioSource(file.slice(0, file.size, audioMediaType(file)));
     setAudioName(file.name);
     setAudioDuration(undefined);
     setVoiceEnabled(false);
@@ -557,7 +563,7 @@ export function StenographyWorkspace({ defaultLanguage }: { readonly defaultLang
           return;
         }
         stopPlayback(true);
-        setAudioUrl(URL.createObjectURL(blob));
+        setAudioSource(blob);
         setAudioName(`${profile.shortName.replace(/\s+/gu, "-").toLocaleLowerCase()}-human-recording.webm`);
         setAudioDuration(undefined);
         setVoiceEnabled(false);
@@ -658,7 +664,7 @@ export function StenographyWorkspace({ defaultLanguage }: { readonly defaultLang
       </section>
 
       <section className="steno-audio-library" aria-label="Dictation audio source">
-        <div className="steno-audio-choice"><span className="steno-step-label">02 / Audio source</span><strong>{audioUrl ? "Human recording ready" : voiceEnabled ? "Local system narration" : "Choose an audio source"}</strong><small>{audioUrl ? `${audioName}${audioDuration ? ` · ${Math.round(audioDuration)} sec` : ""}` : "Synthetic narration requires a matching voice installed on this device. Run Voice test below before starting."}</small></div>
+        <div className="steno-audio-choice"><span className="steno-step-label">02 / Audio source</span><strong>{audioSource ? "Human recording ready" : voiceEnabled ? "Local system narration" : "Choose an audio source"}</strong><small>{audioSource ? `${audioName}${audioDuration ? ` · ${Math.round(audioDuration)} sec` : ""}` : "Synthetic narration requires a matching voice installed on this device. Run Voice test below before starting."}</small></div>
         <div className="steno-audio-library-actions"><Button variant="outline" onClick={() => void testVoice()} disabled={phase !== "setup" && phase !== "result"}><Volume2 aria-hidden="true" /> Test local voice</Button><Button variant="outline" onClick={() => audioInputRef.current?.click()} disabled={phase !== "setup" || isRecording}><FileAudio aria-hidden="true" /> Import human audio</Button>{isRecording ? <Button variant="danger" onClick={() => stopHumanRecording()}><Square aria-hidden="true" /> Stop recording</Button> : <Button variant="outline" onClick={() => void startHumanRecording()} disabled={phase !== "setup"}><Mic2 aria-hidden="true" /> Record human voice</Button>}</div>
         <p className="steno-source-feedback" role="status">{audioMessage}</p>
         <div className="steno-audio-evidence"><div className="steno-audio-truth"><span><strong>0</strong> built-in licensed human packs</span><small>No official or competitor recording is bundled. Use an original or licensed recording for real voice.</small></div><details><summary>View original recording script</summary><p lang={profile.language}>{script}</p><small>Target: {profile.dictationWpm} WPM for {profile.dictationSeconds / 60} minutes ({tokenizeStenographyText(script).length} words).</small></details></div>
@@ -673,11 +679,11 @@ export function StenographyWorkspace({ defaultLanguage }: { readonly defaultLang
           <div className="panel-kicker"><Headphones aria-hidden="true" /><h2>Dictation console</h2><strong>{formatTime(dictationRemaining)}</strong></div>
           <div className="dictation-stage official-audio-stage">
             <div className="waveform" aria-hidden="true">{Array.from({ length: 34 }, (_, index) => <i key={index} style={{ height: `${18 + ((index * 17) % 58)}%` }} />)}</div>
-            {phase === "countdown" ? <><span className="dictation-label">Get ready</span><strong className="countdown-number">{Math.max(1, countdown)}</strong><p>{sessionMode === "listen-type" ? "The typing pad will focus when audio begins." : "Keep your shorthand notebook ready. Transcript entry stays locked."}</p></> : <><span className="dictation-label">{phase === "dictation" ? "Audio in progress" : phase === "transcription" ? "Dictation complete" : "Selected session"}</span><strong>{profile.shortName}</strong><p>{audioUrl ? `Human recording · ${audioName}` : `Original ${profile.language === "hi" ? "Hindi" : "English"} ${profile.environment} script · ${narrationStatus.label}`}</p></>}
+            {phase === "countdown" ? <><span className="dictation-label">Get ready</span><strong className="countdown-number">{Math.max(1, countdown)}</strong><p>{sessionMode === "listen-type" ? "The typing pad will focus when audio begins." : "Keep your shorthand notebook ready. Transcript entry stays locked."}</p></> : <><span className="dictation-label">{phase === "dictation" ? "Audio in progress" : phase === "transcription" ? "Dictation complete" : "Selected session"}</span><strong>{profile.shortName}</strong><p>{audioSource ? `Human recording · ${audioName}` : `Original ${profile.language === "hi" ? "Hindi" : "English"} ${profile.environment} script · ${narrationStatus.label}`}</p></>}
           </div>
-          <div className={`steno-audio-status ${audioSourceStatus}`}><div className="steno-audio-status-message" role="status"><Volume2 aria-hidden="true" /><span><strong>{audioMessage}</strong><small>Synthetic system narration is not an official exam recording.</small></span></div><div className="steno-voice-actions">{narrationStatus.engine === "unavailable" && !audioUrl && <Button variant="outline" onClick={() => void openSpeechSettings()} disabled={phase !== "setup" && phase !== "result"}>Voice settings</Button>}<Button variant="outline" onClick={() => void testVoice()} disabled={phase !== "setup" && phase !== "result"}><Volume2 aria-hidden="true" /> Voice test</Button></div></div>
+          <div className={`steno-audio-status ${audioSourceStatus}`}><div className="steno-audio-status-message" role="status"><Volume2 aria-hidden="true" /><span><strong>{audioMessage}</strong><small>Synthetic system narration is not an official exam recording.</small></span></div><div className="steno-voice-actions">{narrationStatus.engine === "unavailable" && !audioSource && <Button variant="outline" onClick={() => void openSpeechSettings()} disabled={phase !== "setup" && phase !== "result"}>Voice settings</Button>}<Button variant="outline" onClick={() => void testVoice()} disabled={phase !== "setup" && phase !== "result"}><Volume2 aria-hidden="true" /> Voice test</Button></div></div>
           <div className="dictation-progress" role="progressbar" aria-label="Dictation progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={dictationProgress}><span style={{ width: `${dictationProgress}%` }} /></div>
-          {audioUrl && <audio ref={audioRef} className="steno-audio" controls={!officialMode} src={audioUrl} onLoadedMetadata={(event) => setAudioDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : undefined)} />}
+          {audioSource && <audio ref={audioRef} className="steno-audio" controls={!officialMode} onLoadedMetadata={(event) => setAudioDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : undefined)} />}
           <div className="dictation-actions">
             {(phase === "setup" || phase === "result") && <Button onClick={startSession} disabled={!audioReady || isRecording} title={audioReady ? "Start the selected timed session" : "Run Voice test successfully or import audio first"}><Play /> Start session</Button>}
             {phase === "dictation" && !officialMode && <Button variant="outline" onClick={pauseSession}><Pause /> Pause</Button>}
@@ -686,7 +692,7 @@ export function StenographyWorkspace({ defaultLanguage }: { readonly defaultLang
             <Button variant="outline" onClick={() => resetSession(profile)}><RotateCcw /> Reset</Button>
             <Button variant="outline" onClick={() => audioInputRef.current?.click()} disabled={phase !== "setup" || isRecording}><FileAudio /> Import audio</Button>
             <input ref={audioInputRef} hidden tabIndex={-1} type="file" accept="audio/*" onChange={(event) => chooseAudio(event.target.files?.[0])} />
-            <button type="button" aria-pressed={voiceEnabled} className={voiceEnabled ? "steno-inline-voice active" : "steno-inline-voice"} onClick={() => { const next = !voiceEnabled; setVoiceEnabled(next); localStorage.setItem("bhashayantra:steno:voice-v1", String(next)); }} disabled={Boolean(audioUrl) || phase !== "setup"}>{voiceEnabled ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />} Local voice</button>
+            <button type="button" aria-pressed={voiceEnabled} className={voiceEnabled ? "steno-inline-voice active" : "steno-inline-voice"} onClick={() => { const next = !voiceEnabled; setVoiceEnabled(next); localStorage.setItem("bhashayantra:steno:voice-v1", String(next)); }} disabled={Boolean(audioSource) || phase !== "setup"}>{voiceEnabled ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />} Local voice</button>
           </div>
         </article>
 

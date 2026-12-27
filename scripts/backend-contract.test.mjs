@@ -219,6 +219,34 @@ const currentProfile = overrides => ({
   trial_ends_at: null, device_limit: 1, ...overrides,
 });
 const translationRequest = { text: 'Hello', sourceLanguage: 'en', targetLanguage: 'hi', deviceHash };
+function isTranslationCall(call) {
+  const target = new URL(call.url);
+  return target.protocol === 'https:' && target.origin === 'https://translation.googleapis.com';
+}
+
+test('translation call accounting matches the HTTPS origin, including the default port only', () => {
+  assert.ok(isTranslationCall({ url: 'https://TRANSLATION.googleapis.com:443/language/translate/v2' }));
+  for (const url of [
+    'https://translation.googleapis.com.example.invalid/',
+    'https://translation.googleapis.com@example.invalid/',
+    'https://translation.googleapis.com:444/',
+    'http://translation.googleapis.com/',
+    'blob:https://translation.googleapis.com/test',
+  ]) assert.equal(isTranslationCall({ url }), false);
+});
+
+test('Google translation decodes supported entities once and preserves literal and unknown entities', async () => {
+  const source = "नमस्ते &amp;&amp; &quot;hi&#39; &lt;x&gt; &amp;lt; &amp;#39; &amp;amp; &other; &lt";
+  const app = runtime({ environment: { GOOGLE_CLOUD_TRANSLATE_KEY: 'synthetic-provider-only' },
+    network: accountNetwork({ onward: call => {
+      assert.ok(isTranslationCall(call));
+      return json({ data: { translations: [{ translatedText: source }] } });
+    } }) });
+  const response = await app.invoke('translate-text', translationRequest, { authorization: 'Bearer ' + token() });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).translatedText, "नमस्ते && \"hi' <x> &lt; &#39; &amp; &other; &lt");
+});
+
 
 function accountNetwork({ profile = currentProfile(), devices = [{ user_id: userId, device_hash: deviceHash, revoked_at: null }], deviceCount, countHeader, onward } = {}) {
   return call => {
@@ -691,7 +719,7 @@ test('a licensed translation requires the matching current unrevoked installatio
       const response = await app.invoke('translate-text', fixture.body ?? translationRequest, { authorization: `Bearer ${token()}` });
       assert.equal(response.status, 403);
       assert.deepEqual(await response.json(), { error: 'This device is not authorized for product access' });
-      assert.equal(app.calls.some(call => call.url.startsWith('https://translation.googleapis.com')), false);
+      assert.equal(app.calls.some(isTranslationCall), false);
       assert.equal(app.calls.some(call => call.url === cacheUrl), false);
     });
   }
@@ -732,7 +760,7 @@ test('current dated trials and permanent paid access retain licensed translation
       const response = await app.invoke('translate-text', translationRequest, { authorization: `Bearer ${token()}` });
       assert.equal(response.status, 200);
       assert.deepEqual(await response.json(), { translatedText: 'नमस्ते & स्वागत', provider: 'google-cloud' });
-      assert.equal(app.calls.filter(call => call.url.startsWith('https://translation.googleapis.com')).length, 1);
+      assert.equal(app.calls.filter(isTranslationCall).length, 1);
     });
   }
 });
@@ -914,7 +942,7 @@ test('unavailable or malformed exact device counts never reach the licensed prov
     const response = await app.invoke('translate-text', translationRequest, { authorization: `Bearer ${token()}` });
     assert.equal(response.status, 503);
     assert.deepEqual(await response.json(), { error: 'Device licensing is unavailable' });
-    assert.equal(app.calls.some(call => call.url.startsWith('https://translation.googleapis.com')), false);
+    assert.equal(app.calls.some(isTranslationCall), false);
     assert.equal(app.calls.some(call => call.url === cacheUrl), false);
   }
 });
@@ -974,7 +1002,7 @@ test('Auth, profile and device transport deadlines fail closed before translatio
       assert.equal(response.status, 503);
       assert.ok(stalledSignal instanceof AbortSignal);
       assert.equal(stalledSignal.aborted, true);
-      assert.equal(app.calls.some(call => call.url.startsWith('https://translation.googleapis.com')), false);
+      assert.equal(app.calls.some(isTranslationCall), false);
     });
   }
 });

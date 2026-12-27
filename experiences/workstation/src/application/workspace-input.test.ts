@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { AUDIO_FILE_LIMIT, audioFileError, boundWorkspaceText, codePointCaret, CUSTOM_PASSAGE_LIMIT, OFFICE_CELL_LIMIT, RECORDING_DURATION_LIMIT_MS, WORKSPACE_TEXT_LIMIT } from "./workspace-input";
+import { AUDIO_FILE_LIMIT, audioFileError, audioMediaType, boundWorkspaceText, codePointCaret, CUSTOM_PASSAGE_LIMIT, OFFICE_CELL_LIMIT, RECORDING_DURATION_LIMIT_MS, WORKSPACE_TEXT_LIMIT } from "./workspace-input";
 
 describe("workspace input limits", () => {
   it("bounds large text at the shared maximum and the explicit smaller limits", () => {
@@ -43,6 +43,16 @@ describe("workspace input limits", () => {
     for (const size of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
       expect(audioFileError({ size, type: "audio/wav", name: "empty.wav" })).toContain("non-empty");
     }
+  });
+
+  it("uses only an audio media type for playback, never a document type or an untyped blob", () => {
+    expect(audioMediaType({ type: "", name: "clip.MP3" })).toBe("audio/mpeg");
+    expect(audioMediaType({ type: "audio/ogg; codecs=opus", name: "clip" })).toBe("audio/ogg");
+    expect(audioMediaType({ type: "audio/x-wav", name: "clip" })).toBe("audio/x-wav");
+    for (const type of ["text/html", "image/svg+xml", "audio/", "audio/html,text/html"]) {
+      expect(audioFileError({ type, name: "clip.wav", size: 24 })).toContain("supported audio");
+    }
+    expect(audioMediaType({ type: "", name: "clip.mp3.html" })).toBe("");
   });
 
   it("allows known audio extensions only when MIME information is absent", () => {

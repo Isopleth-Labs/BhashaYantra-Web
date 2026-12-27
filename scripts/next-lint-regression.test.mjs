@@ -104,7 +104,7 @@ async function listFiles(directory, prefix = '') {
   return names.sort();
 }
 
-test('all 22 Next rule implementations and both severity maps remain intact', () => {
+test('all 22 Next rules and both severity maps remain present', () => {
   assert.equal(expectedRules.length, 22);
   assert.deepEqual(Object.keys(nextPlugin.rules).sort(), [...expectedRules].sort());
   assert.deepEqual(nextPlugin.configs.recommended.rules, expectedRecommended);
@@ -116,13 +116,22 @@ test('all 22 Next rule implementations and both severity maps remain intact', ()
   });
 });
 
-test('vendored files match upstream hashes except the exact documented helper substitution', async () => {
+test('vendored files match upstream hashes after reversing both documented changes', async () => {
   assert.equal(upstreamManifest.upstreamVersion, '16.3.6');
-  assert.deepEqual(upstreamManifest.changedFiles, ['utils/get-root-dirs.js']);
+  assert.deepEqual(upstreamManifest.changedFiles, ['rules/google-font-preconnect.js', 'utils/get-root-dirs.js']);
   assert.deepEqual(await listFiles(path.join(vendorRoot, 'lib')), Object.keys(upstreamManifest.files).sort());
   for (const [name, expectedHash] of Object.entries(upstreamManifest.files)) {
     let source = await readFile(path.join(vendorRoot, 'lib', name), 'utf8');
     source = source.replaceAll('\r\n', '\n');
+    if (name === 'rules/google-font-preconnect.js') {
+      assert.equal(normalizedHash(source), '0060401fe8151f2e929252f916095a6a4401f72857ef6740074093439a218cc8');
+      const start = source.indexOf('                if (!preconnectMissing');
+      const end = source.indexOf('                    context.report({', start);
+      assert.ok(start >= 0 && end > start);
+      source = source.slice(0, start)
+        + "                if (typeof hrefValue === 'string' && hrefValue.startsWith('https://fonts.gstatic.com') && preconnectMissing) {\n"
+        + source.slice(end);
+    }
     if (name === 'utils/get-root-dirs.js') {
       assert.ok(source.includes('require("tinyglobby")'));
       assert.ok(source.includes('expandDirectories: false'));
@@ -233,6 +242,22 @@ async function messagesFor(source) {
   assert.ok(!result.messages.some(message => message.fatal), 'Fixture failed to parse');
   return result.messages;
 }
+
+test('Google Fonts preconnect lint checks a parsed HTTPS origin and tolerates malformed hrefs', async () => {
+  const rule = '@next/next/google-font-preconnect';
+  const count = async (href, rel = '') => {
+    const messages = await messagesFor('<link href="' + href + '" ' + rel + ' />');
+    return messages.filter(message => message.ruleId === rule).length;
+  };
+  assert.equal(await count('https://fonts.gstatic.com'), 1);
+  assert.equal(await count('https://FONTS.GSTATIC.COM:443/s/font.woff2'), 1);
+  assert.equal(await count('https://fonts.gstatic.com', 'rel="preconnect"'), 0);
+  for (const href of [
+    'https://fonts.gstatic.com.example.invalid/', 'https://fonts.gstatic.com@example.invalid/',
+    'https://fonts.gstatic.com:8443', 'http://fonts.gstatic.com', 'blob:https://fonts.gstatic.com/id',
+    '/local/font.woff2', 'https://[',
+  ]) assert.equal(await count(href), 0, href);
+});
 
 for (const [label, source, expectedRule, severity] of [
   ['async client component', '"use client"; export default async function Page() { return null; }',

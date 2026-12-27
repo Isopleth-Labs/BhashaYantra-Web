@@ -12,10 +12,25 @@ export function boundWorkspaceText(value: string, maximum = WORKSPACE_TEXT_LIMIT
   return text;
 }
 
+const audioExtensions = new Map([
+  ["mp3", "audio/mpeg"], ["wav", "audio/wav"], ["ogg", "audio/ogg"], ["webm", "audio/webm"],
+  ["m4a", "audio/mp4"], ["aac", "audio/aac"], ["flac", "audio/flac"],
+]);
+
+// Preserve audio subtypes, discarding parameters. Only infer a type when the OS supplied none.
+export function audioMediaType(file: Pick<File, "type" | "name">): string {
+  if (!file.type) {
+    const extension = /\.([a-z0-9]+)$/iu.exec(file.name)?.[1].toLowerCase();
+    return extension ? audioExtensions.get(extension) ?? "" : "";
+  }
+  const mime = file.type.split(";", 1)[0].trim().toLowerCase();
+  return /^audio\/[a-z0-9][a-z0-9!#$&^_.+-]*$/u.test(mime) ? mime : "";
+}
+
 export function audioFileError(file: Pick<File, "size" | "type" | "name">): string | null {
   if (!Number.isFinite(file.size) || file.size <= 0) return "Choose a non-empty audio file.";
   if (file.size > AUDIO_FILE_LIMIT) return "Choose an audio file no larger than 25 MB.";
-  if (!file.type.startsWith("audio/") && !(file.type === "" && /\.(?:mp3|wav|ogg|webm|m4a|aac|flac)$/iu.test(file.name))) {
+  if (!audioMediaType(file)) {
     return "Choose a supported audio recording (MP3, WAV, OGG, WebM, M4A, AAC or FLAC).";
   }
   return null;

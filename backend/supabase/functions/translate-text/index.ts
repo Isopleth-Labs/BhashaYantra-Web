@@ -4,8 +4,13 @@ import { authenticateCurrentAccount, hasCurrentDevice, hasCurrentProductAccess }
 
 const ALLOWED_LANGUAGES = new Set(["en", "hi", "mr", "pa", "bn", "gu"]);
 
+const translationEntities: Record<string, string> = {
+  "&amp;": "&", "&quot;": '"', "&#39;": "'", "&lt;": "<", "&gt;": ">",
+};
+
+// Decode one provider encoding layer. A replacement must never become new input.
 function decodeEntities(value: string) {
-  return value.replaceAll("&amp;", "&").replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">");
+  return value.replace(/&(?:amp|quot|#39|lt|gt);/gu, entity => translationEntities[entity]);
 }
 
 Deno.serve(async (request) => {
