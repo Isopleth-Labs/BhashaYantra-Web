@@ -132,11 +132,11 @@ function harness({ finePointer = true } = {}) {
       if (name === 'react') return react;
       if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx };
       if (playModules.has(name)) return playModules.get(name);
-      if (name === './focus-workspace.module.css') return { default: styles };
+      if (name === './focus-workspace.module.css') return { __esModule: true, default: styles };
       if (name === '@phosphor-icons/react') return {
         ArrowCounterClockwise: 'restart-icon', ArrowLeft: 'back-icon', Keyboard: 'keyboard-icon',
       };
-      if (name === 'next/link') return { default: 'link' };
+      if (name === 'next/link') return { __esModule: true, default: 'link' };
       if (name === '../home/brand') return { Brand: 'brand' };
       throw new Error(`Unexpected component import: ${name}`);
     },
