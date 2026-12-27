@@ -974,7 +974,7 @@ test('Auth, profile and device transport deadlines fail closed before translatio
       assert.equal(response.status, 503);
       assert.ok(stalledSignal instanceof AbortSignal);
       assert.equal(stalledSignal.aborted, true);
-      assert.equal(app.calls.some(call => call.url.startsWith('https://translation.googleapis.com')), false);
+      assert.equal(app.calls.some(call => new URL(call.url).origin === 'https://translation.googleapis.com'), false);
     });
   }
 });
