@@ -104,7 +104,7 @@
     {
       "path": "supabase/functions/translate-text/index.ts",
       "sourceSha256": "f6aedc81a504f958414efa6ddd659ba09caf8fc3379453e10bc14404de7bdf2f",
-      "importedSha256": "0c070747f671c6f6c379342fc676ea36e916da41c6266982bd9288d146119f87"
+      "importedSha256": "85048b6af2c01446a88ec9abe179e99d1847ee88397ed11611027b9e58e7564a"
     },
     {
       "path": "supabase/functions/verify-email-otp/index.ts",

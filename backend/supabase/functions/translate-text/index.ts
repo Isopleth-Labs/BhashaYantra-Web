@@ -67,7 +67,7 @@ Deno.serve(async (request) => {
 
     if (provider === "cloudflare-ai") {
       const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${cloudflareAccountId}/ai/run/@cf/meta/m2m100-1.2b`, {
-        method: "POST",
+        method: "POST", redirect: "error",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${cloudflareToken}` },
         body: JSON.stringify({ text, source_lang: source, target_lang: target }),
         signal: AbortSignal.timeout(20_000),
@@ -83,14 +83,21 @@ Deno.serve(async (request) => {
     }
 
     const response = await fetch("https://translation.googleapis.com/language/translate/v2", {
-      method: "POST",
+      method: "POST", redirect: "error",
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify({ q: text, source, target, format: "text" }),
       signal: AbortSignal.timeout(20_000),
     });
-    const payload = await response.json() as { data?: { translations?: Array<{ translatedText?: string; detectedSourceLanguage?: string }> } };
-    const translation = payload.data?.translations?.[0];
-    if (!response.ok || !translation?.translatedText) return jsonResponse(request, { error: "Translation failed" }, 502);
+    if (!response.ok) return jsonResponse(request, { error: "Translation failed" }, 502);
+    let payload: { data?: { translations?: unknown } } | null;
+    try { payload = await response.json(); }
+    catch { return jsonResponse(request, { error: "Translation failed" }, 502); }
+    const entries = payload?.data?.translations;
+    const translation = Array.isArray(entries) ? entries[0] : undefined;
+    if (typeof translation?.translatedText !== "string" || !translation.translatedText.trim()
+      || (translation.detectedSourceLanguage !== undefined && typeof translation.detectedSourceLanguage !== "string")) {
+      return jsonResponse(request, { error: "Translation failed" }, 502);
+    }
     return jsonResponse(request, {
       translatedText: decodeEntities(translation.translatedText),
       detectedSourceLanguage: translation.detectedSourceLanguage,
