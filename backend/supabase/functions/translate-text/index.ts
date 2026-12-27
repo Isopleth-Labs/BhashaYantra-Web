@@ -5,7 +5,12 @@ import { authenticateCurrentAccount, hasCurrentDevice, hasCurrentProductAccess }
 const ALLOWED_LANGUAGES = new Set(["en", "hi", "mr", "pa", "bn", "gu"]);
 
 function decodeEntities(value: string) {
-  return value.replaceAll("&amp;", "&").replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">");
+  return value
+    .replaceAll("&quot;", '"')
+    .replaceAll("&#39;", "'")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&");
 }
 
 Deno.serve(async (request) => {
