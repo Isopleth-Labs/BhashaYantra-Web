@@ -6,6 +6,7 @@
   "sourceDirectory": "dist",
   "localDirectory": "lib",
   "changedFiles": [
+    "rules/google-font-preconnect.js",
     "utils/get-root-dirs.js"
   ],
   "files": {
