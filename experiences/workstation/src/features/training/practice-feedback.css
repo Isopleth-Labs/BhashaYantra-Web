@@ -1,0 +1,26 @@
+/* Keep the text metrics identical across states, even across a wrap. */
+.exam-mode-practice .exam-stage-reference .highlight-correct {
+  color: color-mix(in srgb, var(--success) 65%, var(--foreground));
+}
+.exam-mode-practice .exam-stage-reference .highlight-error {
+  color: color-mix(in srgb, var(--danger) 72%, var(--foreground));
+  text-decoration-thickness: 2px;
+  text-underline-offset: .18em;
+}
+.exam-mode-practice .exam-stage-reference .highlight-current {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--primary) 18%, var(--surface));
+  border-color: var(--caret);
+}
+.exam-mode-practice .exam-stage-editor textarea { caret-color: var(--caret); }
+.exam-mode-practice .exam-stage-editor textarea:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  .exam-mode-practice .exam-stage-reference .highlight-current {
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+}
