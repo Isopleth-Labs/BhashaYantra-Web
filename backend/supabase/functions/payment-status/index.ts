@@ -35,15 +35,16 @@ Deno.serve(async (request) => {
     }
     const environment = serviceEnvironment();
     const response = await fetch(
-      `${environment.restUrl}/payment_orders?select=id,plan_code,status,entitlement_expires_at&id=eq.${encodeURIComponent(orderId)}&user_id=eq.${encodeURIComponent(subject)}&limit=1`,
+      `${environment.restUrl}/payment_orders?select=id,plan_code,status,entitlement_expires_at,benefit_status&id=eq.${encodeURIComponent(orderId)}&user_id=eq.${encodeURIComponent(subject)}&limit=1`,
       { headers: serviceHeaders(environment.serviceRoleKey), signal: AbortSignal.timeout(10_000) },
     );
-    const rows = await response.json().catch(() => null) as null | Array<{ plan_code?: string; status?: string; entitlement_expires_at?: string | null }>;
+    const rows = await response.json().catch(() => null) as null | Array<{ plan_code?: string; status?: string; entitlement_expires_at?: string | null; benefit_status?: string | null }>;
     if (!response.ok) throw new Error("Payment order lookup failed");
     if (!rows?.[0]) return jsonResponse(request, { error: "Payment order not found" }, 404);
     return jsonResponse(request, {
       status: rows[0].status,
       planCode: rows[0].plan_code,
+      benefitStatus: rows[0].benefit_status ?? null,
       entitlementExpiresAt: rows[0].entitlement_expires_at ?? null,
     });
   } catch (error) {

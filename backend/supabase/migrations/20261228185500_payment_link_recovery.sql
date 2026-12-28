@@ -1,5 +1,5 @@
--- Forward only. Do not replace activate_paid_plan. Fail closed on the pre-#40
--- function, which changes device allowances and dates permanent licences.
+-- Forward only. Do not replace activate_paid_plan. Fail closed on the older
+-- function definitions that lack permanent-tier and benefit protection.
 create function public.require_protected_activation() returns void
 language plpgsql security invoker set search_path = '' as $$
 begin
@@ -8,7 +8,8 @@ begin
     where p.oid = 'public.activate_paid_plan(uuid,text,timestamptz)'::regprocedure
       and p.prosecdef and p.proconfig @> array['search_path=""']
       and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') =
-        '8c78ccbee14886e0a32e83a091c7dd30e08def19387faf1d5a4864564a378e0d'
+        'effccd774f2744888220d95f79f9ce8a7834146b0b237b5d20f457e2906494a2'
+      and has_function_privilege('service_role',p.oid,'EXECUTE')
       and not has_function_privilege('anon',p.oid,'EXECUTE')
       and not has_function_privilege('authenticated',p.oid,'EXECUTE')
   ) then
@@ -40,7 +41,10 @@ begin
     if account.account_status is null or account.plan_tier is null then
       raise exception 'Payment profile unavailable';
     end if;
-    if account.account_status='active' and account.plan_tier='pro' and account.trial_ends_at is null then
+    if account.account_status='active' and account.plan_tier in ('pro','institution') and account.trial_ends_at is null then
+      if account.plan_tier='institution' then
+        return '{"error":"ALREADY_PERMANENT_INSTITUTION"}';
+      end if;
       return '{"error":"ALREADY_PERMANENT_PRO"}';
     end if;
     perform public.require_protected_activation();
@@ -124,13 +128,17 @@ begin
       perform public.require_protected_activation();
       perform public.activate_paid_plan(item.id,p_link,now());
       select * into strict item from public.payment_orders where id=item.id;
-      if item.status<>'paid' then raise exception 'Unconfirmed payment'; end if;
+      if item.status<>'paid' or item.benefit_status is null
+         or item.benefit_status not in ('applied','review_required') then
+        raise exception 'Unconfirmed settlement disposition';
+      end if;
     end if;
   end if;
   if p_event is not null then
     update public.payment_events set payment_order_id=item.id,processed_at=now() where provider_event_id=p_event;
   end if;
-  return jsonb_build_object('id',item.id,'status',item.status,'link',item.provider_link_id);
+  return jsonb_build_object('id',item.id,'status',item.status,'link',item.provider_link_id,
+    'benefit_status',item.benefit_status);
 end;
 $$;
 

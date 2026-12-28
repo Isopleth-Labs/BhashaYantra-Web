@@ -7,6 +7,48 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { backendSourcePaths } from './backend-source-policy.mjs';
 
+// Offline source contracts. The two-session PostgreSQL test is in paid-renewals.spec.txt.
+const renewal = readFileSync('backend/supabase/migrations/20261224211500_protect_paid_renewals.sql', 'utf8')
+  .replaceAll('\r\n', '\n');
+const originalActivation = renewal.split('$function$')[1];
+const protection = readFileSync('backend/supabase/migrations/20261228183000_protect_permanent_entitlements.sql', 'utf8')
+  .replaceAll('\r\n', '\n');
+const activation = protection.split('$function$')[1];
+
+test('paid activation matches the verified production body and remains service-only', () => {
+  assert.equal(createHash('sha256').update(originalActivation).digest('hex'),
+    '8c78ccbee14886e0a32e83a091c7dd30e08def19387faf1d5a4864564a378e0d');
+  assert.match(renewal, /SECURITY DEFINER\s+SET search_path TO ''/);
+  assert.match(renewal, /revoke execute .* from public, anon, authenticated;\s+grant execute .* to service_role;\s*$/);
+});
+
+test('new checkouts and late payments protect both permanent tiers and record unresolved benefits', () => {
+  assert.match(protection, /before insert on public\.payment_orders/);
+  assert.match(protection, /select account_status = 'active' and plan_tier in \('pro','institution'\) and trial_ends_at is null/);
+  assert.match(protection, /SECURITY DEFINER\s+SET search_path TO ''/);
+  assert.match(protection, /revoke execute .* from public, anon, authenticated;\s+grant execute .* to service_role;\s*$/);
+  assert.match(activation, /benefit_status = case when permanent_access then 'review_required' else 'applied' end/);
+  assert.match(activation, /account_status is not distinct from 'active'\s+and plan_tier in \('pro','institution'\)\s+and trial_ends_at is null/);
+  assert.match(activation, /if not permanent_access then\s+next_expiry := greatest\(now\(\), coalesce\(current_expiry, now\(\)\)\)/);
+  assert.match(activation, /update public\.payment_orders[\s\S]*if permanent_access then\s+return query select false, null::timestamptz;\s+return;\s+end if;\s+update public\.profiles/);
+  assert.doesNotMatch(activation, /device_limit|registered_devices/);
+});
+
+test('duplicate activation checks the locked order and returns its recorded expiry before granting', () => {
+  assert.match(activation, /where id = p_order_id\s+for update;[\s\S]*provider_link_id is distinct from p_provider_link_id[\s\S]*if target_order.status = 'paid' then\s+return query select false, target_order.entitlement_expires_at;\s+return;[\s\S]*from public\.profiles/);
+});
+
+test('concurrent renewals lock the account before calculating additive duration', () => {
+  assert.match(activation, /select trial_ends_at,[\s\S]*from public\.profiles\s+where user_id = target_order.user_id\s+for update;[\s\S]*next_expiry := [^;]*\+ make_interval\(days => target_order.duration_days\);[\s\S]*trial_ends_at = next_expiry\s+where user_id = target_order.user_id;/);
+});
+
+test('payment recovery requires the exact reviewed forward activation body', () => {
+  const guard = readFileSync('backend/supabase/migrations/20261228185500_payment_link_recovery.sql', 'utf8');
+  const expected = createHash('sha256').update(activation).digest('hex');
+  assert.ok(guard.includes("'" + expected + "'"));
+  assert.match(guard, /has_function_privilege\('service_role',p.oid,'EXECUTE'\)/);
+});
+
 // Execute the reviewed handlers, never a deployed service. The Redis stand-in
 // below models observable protocol responses; it does not execute/certify Lua,
 // gateway JWT verification, SQL/RLS or a provider's real acceptance/delivery.
@@ -1079,6 +1121,22 @@ test('payment order lookup is scoped to the freshly authenticated user', async (
   assert.deepEqual(await response.json(), { error: 'Payment order not found' });
 });
 
+test('payment-status distinguishes outstanding review from an applied grant for the owner', async () => {
+  for (const benefit of ['review_required', 'applied', 'refunded', 'credited', null]) {
+    const app = runtime({ network: call => {
+      if (call.url === serviceUrl + '/auth/v1/user') return json({ id: userId, email });
+      if (call.url === cacheUrl) return json({ result: [1, 1, 60] });
+      const url = new URL(call.url);
+      assert.equal(url.searchParams.get('user_id'), 'eq.' + userId);
+      assert.ok(url.searchParams.get('select').split(',').includes('benefit_status'));
+      return json([{ status: 'paid', benefit_status: benefit, plan_code: 'exam-30' }]);
+    } });
+    const result = await app.invoke('payment-status', { orderId }, { authorization: 'Bearer ' + token() });
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), { status: 'paid', benefitStatus: benefit, planCode: 'exam-30', entitlementExpiresAt: null });
+  }
+});
+
 test('billing rejects a mismatched Auth identity before accessing privileged order records', async () => {
   for (const name of ['payment-status', 'create-payment-link']) {
     const app = runtime({ network: () => json({ id: 'another-user', email }) });
@@ -1213,8 +1271,14 @@ test('cancellation is confirmed from provider state, even after transport loss',
 });
 
 test('permanent checkout guard blocks provider I/O and mismatched keys cannot cancel', async () => {
-  const fixture = checkoutFixture({ error: 'ALREADY_PERMANENT_PRO' }, () => assert.fail());
-  assert.equal((await fixture.invoke()).status, 409);
+  for (const code of ['ALREADY_PERMANENT_PRO', 'ALREADY_PERMANENT_INSTITUTION']) {
+    const denied = checkoutFixture({ error: code }, () => assert.fail());
+    const response = await denied.invoke();
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).code, code);
+    assert.equal(denied.calls.some(c => c.url.includes('razorpay.com')), false);
+  }
+  const fixture = checkoutFixture(reservedOrder, () => assert.fail());
   assert.equal((await fixture.invoke({ requestId: orderId, cancelOrderId: orderId })).status, 400);
   assert.equal(fixture.calls.some(c => c.url.includes('razorpay.com')), false);
 });

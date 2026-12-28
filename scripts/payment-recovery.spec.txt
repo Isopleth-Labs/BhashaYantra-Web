@@ -62,6 +62,31 @@ step legacy_paid {
     'user_id','ba130000-0000-4000-8000-000000000002','plan_code','exam-30'),null,'fixtureOne','first')
     ->>'status'='paid' as recovered_link;
 }
+step permanent_institution {
+  update public.profiles set plan_tier='institution' where user_id='ba130000-0000-4000-8000-000000000001';
+  select public.reserve_payment_order('ba130000-0000-4000-8000-000000000001','exam-30',14900,30,null,null)
+    ->>'error'='ALREADY_PERMANENT_INSTITUTION' as denied;
+}
+step late_pro {
+  update public.profiles set trial_ends_at=null, device_limit=9
+    where user_id='ba130000-0000-4000-8000-000000000002';
+}
+step late_institution {
+  update public.profiles set trial_ends_at=null, plan_tier='institution', device_limit=9
+    where user_id='ba130000-0000-4000-8000-000000000002';
+}
+step check_outstanding {
+  select count(*)=1 and bool_and(status='paid' and benefit_status='review_required'
+    and entitlement_expires_at is null and amount_paise=14900 and duration_days=30)
+    and (select count(*)=2 from public.payment_events where processed_at is not null
+      and provider_event_id in ('fixtureOne','fixtureTwo'))
+    and (select trial_ends_at is null and device_limit=9 from public.profiles
+      where user_id='ba130000-0000-4000-8000-000000000002') as single_outstanding
+  from public.payment_orders;
+}
+step check_tier {
+  select plan_tier='institution' from public.profiles where user_id='ba130000-0000-4000-8000-000000000002';
+}
 step begin_tx { begin; }
 step reserve { select public.fixture_reserve()->>'fresh'='true' as first_request; }
 step wrong_amount { select public.fixture_process('fixtureOne','first',100)->>'error'='ORDER_MISMATCH' as rejected; }
@@ -74,7 +99,7 @@ step check_order {
     and status='created' and provider_link_id is null) as single_reservation from public.payment_orders;
 }
 step check_grant {
-  select count(*)=1 and bool_and(status='paid' and provider_link_id='plink_Fixture'
+  select count(*)=1 and bool_and(status='paid' and benefit_status='applied' and provider_link_id='plink_Fixture'
     and entitlement_expires_at='2099-01-31 00:00:00+00') and
     (select trial_ends_at='2099-01-31 00:00:00+00' and device_limit=2 from public.profiles
      where user_id='ba130000-0000-4000-8000-000000000002') and
@@ -90,8 +115,10 @@ step retry_event { select public.fixture_process('fixtureOne','first')->>'duplic
 step recover { select public.fixture_process('fixtureOne','first')->>'status'='paid' as recovered; }
 step other_event { select public.fixture_process('fixtureTwo','second')->>'status'='paid' as settled; }
 
-permutation permanent begin_tx reserve retry_order release check_order
+permutation permanent permanent_institution begin_tx reserve retry_order release check_order
 permutation reserve wrong_amount wrong_hash begin_tx settle retry_event release check_grant
 permutation reserve begin_tx settle recover interrupt check_grant
 permutation reserve begin_tx settle other_event release check_grant
 permutation orphan verify_orphan wrong_owner begin_tx legacy_paid other_event release check_grant
+permutation reserve late_pro begin_tx settle other_event release check_outstanding
+permutation reserve late_institution begin_tx settle other_event release check_outstanding check_tier

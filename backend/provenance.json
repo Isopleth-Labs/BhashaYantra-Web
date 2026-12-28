@@ -14,7 +14,8 @@
     "Arena room and Realtime authorization SQL was authored for this feature branch and tested in an isolated local Supabase project.",
     "Aegis local source review updated bounded request reading, CORS cache variance and OTP cache validation. Hosted source was not changed.",
     "V2 beta preparation added a server-configured single HTTPS origin and moved registration and translation input validation ahead of account-service calls.",
-    "Payment recovery adds a forward migration and updates the checkout and webhook handlers. Activation is a separate prerequisite. No hosted changes."
+    "A separate forward migration protects permanent Pro and Institution users and retains paid terms requiring manual resolution.",
+    "Payment recovery adds a forward migration and updates checkout, status and webhook handlers. Activation is a separate prerequisite. No hosted changes."
   ],
   "files": [
     {
@@ -65,7 +66,7 @@
     {
       "path": "supabase/functions/create-payment-link/index.ts",
       "sourceSha256": "2ebad6d5fde1572def4c4d4618994e6567dac6c9712d69f4275a39e5ba485548",
-      "importedSha256": "df5de23e34d63323e1cec95a9362f12984eeee253de28ca0684e454433c33a8b"
+      "importedSha256": "dc7e68fa1f7b6c747c7d063cd1b1c78dfb4d5e3451630f61bf5ce7e0e214c64d"
     },
     {
       "path": "supabase/functions/email-health/index.ts",
@@ -85,7 +86,7 @@
     {
       "path": "supabase/functions/payment-status/index.ts",
       "sourceSha256": "2c6cdc8b8fd3029a887bcdcbfab9c4b2fc717020abcedf26374d7baf7ddde67f",
-      "importedSha256": "6857e3b32846217f18899f2db37ba8fc38f9b5a0f42a2f121d000c0969914e94"
+      "importedSha256": "b610eb0c1b70ef84c254a192f747e16aca6d83aa0f892a5d5b32d34e875b2e3b"
     },
     {
       "path": "supabase/functions/razorpay-webhook/index.ts",
@@ -203,14 +204,24 @@
       "importedSha256": "1931d54bdbe613d8425f32608b9b2438c931fbfda9e37b85ec4997d56852d8d4"
     },
     {
-      "path": "supabase/migrations/20261228185500_payment_link_recovery.sql",
-      "sourceSha256": null,
-      "importedSha256": "b13f96acf1dbc93763c380b73d5fc86e5c0f3b5bb537b52cd3f5c3dc67c07da0"
-    },
-    {
       "path": "supabase/migrations/meta/_journal.json",
       "sourceSha256": "26dc5a3e1e80dea53d208e6663ae6f33591408586a399029903adb2674c45155",
       "importedSha256": "26dc5a3e1e80dea53d208e6663ae6f33591408586a399029903adb2674c45155"
+    },
+    {
+      "path": "supabase/migrations/20261224211500_protect_paid_renewals.sql",
+      "sourceSha256": null,
+      "importedSha256": "b928a9e43a432bbaa887ad56ac13248bce7207490a46b1285cc79a427e983dc0"
+    },
+    {
+      "path": "supabase/migrations/20261228183000_protect_permanent_entitlements.sql",
+      "sourceSha256": null,
+      "importedSha256": "6ba466cf17c7534f7dd5f63d34164c9a83a67c7527c735b98d86dde413a70014"
+    },
+    {
+      "path": "supabase/migrations/20261228185500_payment_link_recovery.sql",
+      "sourceSha256": null,
+      "importedSha256": "5e472ebc09bd1d4dfe91b0f1b65bab5823592b337d30b3c31e3a884a9aa9cdc3"
     },
     {
       "path": "supabase/migrations/meta/20260803092709_snapshot.json",

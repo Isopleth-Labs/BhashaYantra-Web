@@ -60,7 +60,7 @@ async function fixture(t, overrides = {}) {
 test('the exact reviewed inventory and pinned server import pass without executing handlers', async t => {
   const root = await fixture(t, { [functionPath]: `import '../_shared/security.ts';\nimport { createClient } from 'https://esm.sh/@supabase/supabase-js@2.112.0';\nthrow new Error('never execute handlers');\n` });
   const report = await auditBackendBoundary({ root });
-  assert.equal(report.sourceFileCount, 44);
+  assert.equal(report.sourceFileCount, 46);
   assert.equal(report.metadataFileCount, 8);
   assert.equal(report.remoteImportCount, 1);
   assert.deepEqual(report.findings, []);

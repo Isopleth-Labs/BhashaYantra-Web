@@ -69,8 +69,8 @@ Deno.serve(async (request) => {
       body: JSON.stringify({ p_user: subject, p_plan: planId, p_amount: plan.amountPaise,
         p_days: plan.durationDays, p_key: key ?? null, p_cancel: cancel ?? null }),
     });
-    if (reservation?.error === "ALREADY_PERMANENT_PRO") {
-      return jsonResponse(request, { error: "Permanent Pro is already active", code: reservation.error }, 409);
+    if (reservation?.error === "ALREADY_PERMANENT_PRO" || reservation?.error === "ALREADY_PERMANENT_INSTITUTION") {
+      return jsonResponse(request, { error: "Permanent access is already active", code: reservation.error }, 409);
     }
     if (reservation?.error || reservation?.plan_code !== planId ||
         ["paid", "expired", "cancelled"].includes(reservation.status)) {
