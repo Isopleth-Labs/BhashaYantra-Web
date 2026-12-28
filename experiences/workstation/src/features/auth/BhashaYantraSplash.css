@@ -6,6 +6,7 @@
   inset: 0;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   isolation: isolate;
   color: var(--by-ink);
@@ -44,9 +45,10 @@
 }
 
 .by-splash.dark .by-ornamental-base {
-  inset: -18px;
-  width: calc(100% + 36px);
-  height: calc(100% + 36px);
+  --bleed: 18px;
+  inset: calc(-1 * var(--bleed));
+  width: calc(100% + 2 * var(--bleed));
+  height: calc(100% + 2 * var(--bleed));
   filter: none;
 }
 
@@ -263,7 +265,7 @@
 .by-wordmark {
   margin: 0;
   font-family: var(--font-heading-en);
-  font-size: clamp(80px, 6.43vw, 109px);
+  font-size: min(clamp(80px, 6.43vw, 109px), 14.1vw, 25dvh);
   font-weight: 400;
   line-height: .9;
   letter-spacing: -.012em;
@@ -289,7 +291,7 @@
 .by-composer,
 .by-caret {
   width: 1px;
-  height: clamp(65px, 5.1vw, 88px);
+  height: min(clamp(65px, 5.1vw, 88px), 11.5vw, 20.4dvh);
   background: #98661c;
   box-shadow: 1px 0 rgb(255 247 220 / 48%);
 }
@@ -352,7 +354,7 @@
 
 .by-subtitle-row strong {
   font-family: var(--font-brand);
-  font-size: clamp(14px, 1.18vw, 19px);
+  font-size: min(clamp(14px, 1.18vw, 19px), 2.47vw, 4.4dvh);
   font-weight: 500;
   line-height: 1;
   letter-spacing: .23em;
@@ -434,13 +436,31 @@
 @keyframes by-flourish-enter-right { to { opacity: 1; transform: scaleX(-1) scale(1) rotate(0); } }
 @keyframes by-terminal-rest { 0%, 100% { opacity: 1; } 50% { opacity: .72; } }
 
-@media (max-aspect-ratio: 3 / 2) {
+/* The left edge of the seal is 252 / 1667 across the artwork. Below
+   4:3 the centered cover crop runs out of horizontal room for it. */
+@media (4 / 3 <= aspect-ratio <= 3 / 2) {
   .by-splash {
-    min-width: 1120px;
     left: 50%;
-    width: max(100vw, calc(100vh * 1.7));
+    width: 170dvh;
     transform: translateX(-50%);
   }
+
+  .by-splash.dark .by-ornamental-base {
+    --bleed: min(18px, 2.5dvh);
+  }
+}
+
+/* Bound the side-by-side composition on shallow windows. The dark
+   background still covers the viewport behind the centered artwork. */
+@media (aspect-ratio > 3 / 1) {
+  .by-splash.dark .by-ornamental-base {
+    left: 50%;
+    width: calc(300dvh + 2 * var(--bleed));
+    transform: translateX(-50%);
+  }
+  .by-splash.dark .by-main { left: calc(50% - 49.8dvh); }
+  .by-center-divider { left: calc(50% - 56.85dvh); }
+  .by-wave-field { left: calc(50% - 57.9dvh); width: 130.5dvh; }
 }
 
 @media (max-width: 1250px) {
@@ -449,6 +469,44 @@
     transform: scale(.86);
     transform-origin: left center;
   }
+}
+
+@media (aspect-ratio < 4 / 3) {
+  /* The seal is painted at (348.5, 385.5) in the 1667 × 943 artwork.
+     Anchor it above the animated title and place the keyboard below it. */
+  .by-splash.dark .by-ornamental-base {
+    inset: 35% auto auto 50%;
+    width: min(260vw, 156dvh);
+    height: auto;
+    transform: translate(-20.91%, -40.88%);
+    mask-image: linear-gradient(transparent 4%, black 9% 53%, transparent 63%);
+  }
+
+  .by-splash.dark::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    width: min(100%, 76dvh);
+    height: min(44vw, 33.44dvh);
+    margin-inline: auto;
+    background: url("../../assets/splash/bhashayantra-ornamental-base-dark-v1.webp") left bottom / 194% auto no-repeat;
+    mask-image: linear-gradient(to top, black 85%, transparent);
+  }
+
+  .by-splash.dark .by-main {
+    top: 56%;
+    left: 50%;
+    width: max-content;
+    transform: translate(-50%, -50%);
+  }
+
+  .by-splash.dark .by-wordmark { font-size: min(14.75vw, 10dvh); transform: translateY(4px); }
+  .by-splash.dark .by-subtitle-row { margin-top: 1.6vw; gap: 1.25vw; }
+  .by-splash.dark .by-subtitle-row strong { font-size: min(2.8vw, 1.9dvh); }
+  .by-splash.dark .by-subtitle-row svg { width: 3.1vw; }
+  .by-splash.dark :is(.by-composer, .by-caret) { height: min(12vw, 8dvh); }
+  .by-splash.dark .by-center-divider { left: 6%; top: calc(56% - 11vw); height: 23vw; }
+  .by-splash.dark .by-wave-field { left: 6%; top: calc(56% - 17vw); width: 88%; height: 34vw; }
 }
 
 @media (prefers-reduced-motion: reduce) {
