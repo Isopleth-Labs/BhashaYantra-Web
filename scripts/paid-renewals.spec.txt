@@ -15,12 +15,16 @@ setup
     device_limit=case when user_id='ba130000-0000-4000-8000-000000000001' then 15 else 2 end
   where user_id in ('ba130000-0000-4000-8000-000000000001','ba130000-0000-4000-8000-000000000002');
 
+  -- The checkout predates the change to permanent access.
+  update public.profiles set trial_ends_at='2099-01-01 00:00+00'
+    where user_id='ba130000-0000-4000-8000-000000000001';
   insert into public.payment_orders
     (id,user_id,plan_code,provider_link_id,amount_paise,duration_days,status)
   values
     ('ba130000-0000-4000-8000-000000000011','ba130000-0000-4000-8000-000000000001','exam-30','spec-permanent',14900,30,'link_created'),
     ('ba130000-0000-4000-8000-000000000012','ba130000-0000-4000-8000-000000000002','exam-30','spec-first',14900,30,'link_created'),
     ('ba130000-0000-4000-8000-000000000013','ba130000-0000-4000-8000-000000000002','exam-90','spec-next',34900,90,'link_created');
+  update public.profiles set trial_ends_at=null where user_id='ba130000-0000-4000-8000-000000000001';
 }
 
 teardown
@@ -32,6 +36,19 @@ teardown
 
 session "first"
 setup { set timezone='UTC'; }
+step "institution" {
+  update public.profiles set plan_tier='institution' where user_id='ba130000-0000-4000-8000-000000000001';
+}
+step "denied" {
+  do $$
+  begin
+    insert into public.payment_orders(user_id,plan_code,amount_paise,duration_days)
+      values ('ba130000-0000-4000-8000-000000000001','exam-30',14900,30);
+    raise exception 'accepted permanent checkout';
+  exception when check_violation then
+    if sqlerrm <> 'Permanent account cannot start a dated checkout' then raise; end if;
+  end $$;
+}
 step "permanent" {
   select not activated and entitlement_expires_at is null as no_expiry
   from public.activate_paid_plan('ba130000-0000-4000-8000-000000000011','spec-permanent',now());
@@ -42,12 +59,21 @@ step "first_payment" {
   from public.activate_paid_plan('ba130000-0000-4000-8000-000000000012','spec-first',now());
 }
 step "release" { commit; }
+step "check_institution" {
+  select plan_tier='institution' and trial_ends_at is null and device_limit=15 as intact
+  from public.profiles where user_id='ba130000-0000-4000-8000-000000000001';
+}
 step "check" {
   select
-    (select trial_ends_at is null and device_limit=15 and plan_tier='pro' and account_status='active'
+    (select trial_ends_at is null and device_limit=15 and plan_tier in ('pro','institution') and account_status='active'
        from public.profiles where user_id='ba130000-0000-4000-8000-000000000001') as permanent_intact,
     (select trial_ends_at='2099-05-01 00:00+00' and device_limit=2
        from public.profiles where user_id='ba130000-0000-4000-8000-000000000002') as exactly_120_days,
+    (select count(*)=1 from public.payment_orders where benefit_status='review_required'
+       and id='ba130000-0000-4000-8000-000000000011' and amount_paise=14900 and duration_days=30
+       and entitlement_expires_at is null) and
+    (select count(*)=2 from public.payment_orders where benefit_status='applied'
+       and user_id='ba130000-0000-4000-8000-000000000002') and
     (select count(*)=3 from public.payment_orders where status='paid'
        and provider_link_id in ('spec-permanent','spec-first','spec-next')) as settled;
 }
@@ -63,5 +89,5 @@ step "second_payment" {
   from public.activate_paid_plan('ba130000-0000-4000-8000-000000000013','spec-next',now());
 }
 
-permutation "permanent" "hold" "first_payment" "duplicate" "release" "second_payment" "check"
-permutation "permanent" "hold" "first_payment" "second_payment" "release" "duplicate" "check"
+permutation "denied" "permanent" "permanent" "hold" "first_payment" "duplicate" "release" "second_payment" "check"
+permutation "institution" "denied" "permanent" "permanent" "check_institution" "hold" "first_payment" "second_payment" "release" "duplicate" "check"

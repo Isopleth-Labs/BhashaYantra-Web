@@ -13,7 +13,8 @@
     "The legacy keep-alive handler loads its SHA-256 verifier from server-only configuration before limiter or database I/O.",
     "Arena room and Realtime authorization SQL was authored for this feature branch and tested in an isolated local Supabase project.",
     "Aegis local source review updated bounded request reading, CORS cache variance and OTP cache validation. Hosted source was not changed.",
-    "V2 beta preparation added a server-configured single HTTPS origin and moved registration and translation input validation ahead of account-service calls."
+    "V2 beta preparation added a server-configured single HTTPS origin and moved registration and translation input validation ahead of account-service calls.",
+    "A separate forward migration protects permanent Pro and Institution users and retains paid terms requiring manual resolution."
   ],
   "files": [
     {
@@ -210,6 +211,11 @@
       "path": "supabase/migrations/20261224211500_protect_paid_renewals.sql",
       "sourceSha256": null,
       "importedSha256": "b928a9e43a432bbaa887ad56ac13248bce7207490a46b1285cc79a427e983dc0"
+    },
+    {
+      "path": "supabase/migrations/20261228183000_protect_permanent_entitlements.sql",
+      "sourceSha256": null,
+      "importedSha256": "6ba466cf17c7534f7dd5f63d34164c9a83a67c7527c735b98d86dde413a70014"
     },
     {
       "path": "supabase/migrations/meta/20260803092709_snapshot.json",
