@@ -1088,31 +1088,161 @@ test('billing rejects a mismatched Auth identity before accessing privileged ord
   }
 });
 
+const reference = 'by_' + orderId.replaceAll('-', '');
+const reservedOrder = {
+  id: orderId, plan_code: 'exam-30', currency: 'INR', amount_paise: 14900,
+  status: 'created', provider_reference: reference, provider_link_id: null, fresh: true,
+};
+const issuedLink = {
+  id: 'plink_Synthetic', reference_id: reference, status: 'created', amount: 14900, amount_paid: 0,
+  currency: 'INR', accept_partial: false, expire_by: Math.floor(Date.now() / 1000) + 86400,
+  notes: { order_id: orderId, user_id: userId, plan_code: 'exam-30' }, short_url: 'https://rzp.io/i/fixture',
+};
+const binding = { id: orderId, link: issuedLink.id, status: 'link_created' };
+
+function checkoutFixture(reservation, respond) {
+  const app = runtime({ network: call => {
+    if (call.url === serviceUrl + '/auth/v1/user') return json({ id: userId, email });
+    if (call.url === cacheUrl) return json({ result: [1, 1, 60] });
+    if (call.url.endsWith('/rpc/reserve_payment_order')) return json(reservation);
+    return respond(new URL(call.url).pathname, call);
+  } });
+  const invoke = fields => app.invoke('create-payment-link', { planCode: 'exam-30', ...fields },
+    { authorization: 'Bearer ' + token() });
+  return { invoke, calls: app.calls };
+}
+
 test('the server controls hosted checkout amount and never accepts a client price override', async () => {
   const app = runtime({ network: call => {
     if (call.url === `${serviceUrl}/auth/v1/user`) return json({ id: userId, email });
     if (call.url === cacheUrl) return json({ result: [1, 1, 60] });
-    if (call.url === `${serviceUrl}/rest/v1/payment_orders`) {
+    if (call.url === `${serviceUrl}/rest/v1/rpc/reserve_payment_order`) {
       const body = JSON.parse(call.body);
-      assert.equal(body.amount_paise, 14_900);
-      assert.equal(body.duration_days, 30);
-      return json([{ id: orderId }], 201);
+      assert.equal(body.p_amount, 14_900);
+      assert.equal(body.p_days, 30);
+      return json(reservedOrder);
     }
     if (call.url === 'https://api.razorpay.com/v1/payment_links/') {
       const body = JSON.parse(call.body);
       assert.equal(body.amount, 14_900);
       assert.equal(body.currency, 'INR');
       assert.equal(body.notify.email, false);
-      return json({ id: 'synthetic-link', short_url: 'https://checkout.example.invalid/synthetic' }, 201);
+      return json(issuedLink, 201);
     }
-    assert.ok(call.url.startsWith(`${serviceUrl}/rest/v1/payment_orders?`));
-    return new Response(null, { status: 204 });
+    assert.equal(call.url, `${serviceUrl}/rest/v1/rpc/reconcile_payment_link`);
+    return json(binding);
   } });
   const response = await app.invoke('create-payment-link', { planCode: 'exam-30', amountPaise: 1, durationDays: 999 }, { authorization: `Bearer ${token()}` });
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.deepEqual(Object.keys(body).sort(), ['checkoutUrl', 'expiresAt', 'orderId', 'status']);
   assert.equal(body.status, 'link_created');
+});
+
+test('lost order write response requires exact read-back and never triggers cancellation', async () => {
+  const saved = { ...reservedOrder, status: 'link_created', provider_link_id: issuedLink.id, checkout_url: issuedLink.short_url };
+  for (const [row, expected] of [[saved, 200], [reservedOrder, 503], [{ ...saved, provider_link_id: 'plink_Other' }, 503]]) {
+    const fixture = checkoutFixture(reservedOrder, path => {
+      if (path === '/v1/payment_links/') return json(issuedLink);
+      if (path.endsWith('/reconcile_payment_link')) throw new Error('lost response');
+      return json([row]);
+    });
+    const result = await fixture.invoke();
+    assert.equal(result.status, expected);
+    assert.equal(Boolean((await result.json()).checkoutUrl), expected === 200);
+    const read = new URL(fixture.calls.at(-1).url);
+    assert.equal(read.pathname, '/rest/v1/payment_orders');
+    assert.equal(read.searchParams.get('user_id'), 'eq.' + userId);
+    assert.equal(fixture.calls.some(c => c.method === 'PATCH' || c.url.endsWith('/cancel')), false);
+  }
+});
+
+test('provider timeout, interrupted process and duplicate calls recover the original link', async () => {
+  for (const fresh of [true, false]) {
+    const fixture = checkoutFixture({ ...reservedOrder, fresh }, path => {
+      if (path === '/v1/payment_links/') throw new Error('lost provider acknowledgement');
+      if (path === '/v1/payment_links') return json({ payment_links: [issuedLink] });
+      if (path.endsWith('/reconcile_payment_link')) return json(binding);
+      throw new Error('unexpected operation');
+    });
+    const result = await fixture.invoke({ requestId: orderId });
+    assert.equal(result.status, 200);
+    assert.equal((await result.json()).checkoutUrl, issuedLink.short_url);
+    assert.equal(fixture.calls.filter(c => c.url.endsWith('/payment_links/')).length, Number(fresh));
+    assert.equal(fixture.calls.some(c => c.url.endsWith('?reference_id=' + reference)), true);
+  }
+});
+
+test('only an eligible abandoned reservation with a confirmed empty lookup retries the same reference', async () => {
+  for (const retry of [true, false]) {
+    const fixture = checkoutFixture({ ...reservedOrder, fresh: false, retry_create: retry }, path => {
+      if (path === '/v1/payment_links') return json({ payment_links: [] });
+      if (path === '/v1/payment_links/') return json(issuedLink);
+      return json(binding);
+    });
+    assert.equal((await fixture.invoke()).status, retry ? 200 : 503);
+    const posts = fixture.calls.filter(c => c.url.endsWith('/payment_links/'));
+    assert.deepEqual(posts.map(c => JSON.parse(c.body).reference_id), retry ? [reference] : []);
+  }
+});
+
+test('untrusted, inconsistent or ambiguous provider records cannot be handed out or cancelled', async () => {
+  for (const links of [[issuedLink, issuedLink], [{ ...issuedLink, notes: {} }], [{ ...issuedLink, amount: 1 }],
+    [{ ...issuedLink, currency: 'USD' }], [{ ...issuedLink, reference_id: 'other' }], null]) {
+    const fixture = checkoutFixture({ ...reservedOrder, fresh: false, retry_create: true }, () => json({ payment_links: links }));
+    assert.equal((await fixture.invoke({ cancelOrderId: orderId })).status, 503);
+    assert.equal(fixture.calls.at(-1).url.endsWith('?reference_id=' + reference), true);
+    assert.equal(fixture.calls.some(c => c.url.endsWith('/cancel') || c.url.endsWith('/reconcile_payment_link')), false);
+  }
+});
+
+test('cancellation is confirmed from provider state, even after transport loss', async () => {
+  for (const status of ['created', 'cancelled', 'paid']) {
+    let attempts = 0;
+    const fixture = checkoutFixture({ ...reservedOrder, fresh: false }, path => {
+      if (path.endsWith('/cancel')) { attempts++; throw new Error('timeout'); }
+      if (path === '/v1/payment_links') return json({ payment_links: [attempts
+        ? { ...issuedLink, status, amount_paid: status === 'paid' ? 14900 : 0 } : issuedLink] });
+      return json({ ...binding, status });
+    });
+    const result = await fixture.invoke({ cancelOrderId: orderId });
+    assert.equal(attempts, 1);
+    assert.equal(result.status, { created: 503, cancelled: 200, paid: 409 }[status]);
+    assert.equal((await result.json()).checkoutUrl, undefined);
+  }
+});
+
+test('permanent checkout guard blocks provider I/O and mismatched keys cannot cancel', async () => {
+  const fixture = checkoutFixture({ error: 'ALREADY_PERMANENT_PRO' }, () => assert.fail());
+  assert.equal((await fixture.invoke()).status, 409);
+  assert.equal((await fixture.invoke({ requestId: orderId, cancelOrderId: orderId })).status, 400);
+  assert.equal(fixture.calls.some(c => c.url.includes('razorpay.com')), false);
+});
+
+test('signed webhook requires a matching paid settlement and retries an unconfirmed transaction', async () => {
+  for (const [change, expected] of [[{ currency: 'USD' }, 400], [{ amount_paid: 1 }, 400],
+    [{ status: 'created' }, 400], [{}, 500], [{}, 200]]) {
+    const entity = { ...issuedLink, status: 'paid', amount_paid: 14900, ...change };
+    const body = JSON.stringify({ event: 'payment_link.paid', payload: { payment_link: { entity } } });
+    const signature = createHmac('sha256', syntheticEnvironment.RAZORPAY_WEBHOOK_SECRET).update(body).digest('hex');
+    const app = runtime({ network: call => {
+      if (call.url.includes('payment_events?')) return json([{ provider_event_id: 'evt_fixture' }]);
+      if (expected === 500) throw new Error('lost commit acknowledgement');
+      return json({ ...binding, status: 'paid' });
+    } });
+    const response = await app.invoke('razorpay-webhook', body, { headers: {
+      'X-Razorpay-Signature': signature, 'X-Razorpay-Event-Id': 'evt_fixture',
+    } });
+    assert.equal(response.status, expected);
+    const settlements = app.calls.filter(c => c.url.endsWith('/rpc/reconcile_payment_link'));
+    assert.equal(settlements.length, expected === 400 ? 0 : 1);
+    if (settlements.length) {
+      const args = JSON.parse(settlements[0].body);
+      assert.equal(args.p_hash, createHash('sha256').update(body).digest('hex'));
+      assert.equal(args.p_event, 'evt_fixture');
+      assert.equal(args.p_paid, 14900);
+    }
+  }
 });
 
 test('browser catalogue and server purchase plans retain the same individual IDs and INR prices', () => {
@@ -1410,8 +1540,8 @@ test('billing and webhook transport deadlines return only safe failures without 
         if (pathname === fixture.path) return probe.stall(call, fixture.milliseconds);
         if (pathname === '/auth/v1/user') return json({ id: userId, email });
         if (call.url === cacheUrl) return json({ result: [1, 1, 60] });
-        if (pathname === '/rest/v1/payment_orders' && call.method === 'POST') return json([{ id: orderId }], 201);
-        if (pathname === '/rest/v1/payment_orders' && call.method === 'PATCH') return new Response(null, { status: 204 });
+        if (pathname === '/rest/v1/rpc/reserve_payment_order') return json(reservedOrder);
+        if (pathname === '/v1/payment_links') return json({ payment_links: [] });
         assert.fail('unexpected network operation');
       } });
       const response = await app.invoke(fixture.name, fixture.name === 'razorpay-webhook' ? webhookText : { orderId, planCode: 'exam-30' }, {
@@ -1419,6 +1549,7 @@ test('billing and webhook transport deadlines return only safe failures without 
         headers: { 'X-Razorpay-Signature': signature, 'X-Razorpay-Event-Id': 'synthetic-deadline-event' },
       });
       assert.equal(response.status, fixture.expected);
+      assert.ok(app.calls.some(call => new URL(call.url).pathname === fixture.path));
       assert.equal(JSON.stringify(await response.json()).includes('Synthetic'), false);
       assert.equal(app.calls.some(call => call.url.includes('/activate_paid_plan')), false);
     });

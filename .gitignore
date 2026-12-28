@@ -108,6 +108,7 @@ yarn-error.log*
 !/backend/supabase/migrations/20261113090000_email_provider_health.sql
 !/backend/supabase/migrations/20261206160000_arena_private_rooms.sql
 !/backend/supabase/migrations/20261206170000_arena_challenge_agreement.sql
+!/backend/supabase/migrations/20261228185500_payment_link_recovery.sql
 !/backend/supabase/tests/rls.test.sql
 !/backend/supabase/tests/fresh-authorization.test.sql
 !/backend/supabase/tests/email-health.test.sql

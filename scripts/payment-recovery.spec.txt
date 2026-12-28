@@ -1,0 +1,97 @@
+# Run with PostgreSQL isolationtester in a disposable migrated instance only.
+# Requires the reviewed protected activation migration from #40.
+# Each permutation must block session two once, then return only true values.
+setup
+{
+  insert into auth.users (id,email,raw_user_meta_data)
+  select uid, nickname || '@example.invalid', jsonb_build_object('username',nickname,'account_role','student')
+    from (values ('ba130000-0000-4000-8000-000000000001'::uuid,'v13-permanent'),
+                 ('ba130000-0000-4000-8000-000000000002'::uuid,'v13-renewal')) f(uid,nickname);
+
+  update public.profiles set account_status='active', plan_tier='pro',
+    trial_ends_at=case when user_id='ba130000-0000-4000-8000-000000000002'
+      then timestamptz '2099-01-01 00:00:00+00' end,
+    device_limit=case when user_id='ba130000-0000-4000-8000-000000000001' then 15 else 2 end
+  where user_id in ('ba130000-0000-4000-8000-000000000001','ba130000-0000-4000-8000-000000000002');
+
+  insert into public.payment_events(provider_event_id,event_type,payload_hash)
+    values ('fixtureOne','payment_link.paid','first'), ('fixtureTwo','payment_link.paid','second');
+  create function public.fixture_reserve() returns jsonb language sql as $$
+    select public.reserve_payment_order('ba130000-0000-4000-8000-000000000002','exam-30',14900,30,null,null)
+  $$;
+  create function public.fixture_process(evt text, digest text, amount integer default 14900)
+    returns jsonb language sql as $$
+    select public.reconcile_payment_link(
+      coalesce(provider_reference,'by_'||replace(id::text,'-','')),'plink_Fixture','paid',amount,'INR',amount,
+      jsonb_build_object('order_id',id,'user_id',user_id,'plan_code',plan_code),null,evt,digest)
+    from public.payment_orders where user_id='ba130000-0000-4000-8000-000000000002'
+  $$;
+}
+
+teardown
+{
+  drop function public.fixture_reserve(), public.fixture_process(text,text,integer);
+  delete from public.payment_events where provider_event_id in ('fixtureOne','fixtureTwo');
+  delete from auth.users where
+    (id='ba130000-0000-4000-8000-000000000001' and email='v13-permanent@example.invalid')
+    or (id='ba130000-0000-4000-8000-000000000002' and email='v13-renewal@example.invalid');
+}
+
+session one
+step permanent {
+  select public.reserve_payment_order('ba130000-0000-4000-8000-000000000001','exam-30',14900,30,null,null)
+    ->>'error'='ALREADY_PERMANENT_PRO' as denied;
+}
+step orphan {
+  insert into public.payment_orders(id,user_id,plan_code,amount_paise,duration_days,status,created_at)
+  values ('ba130000-0000-4000-8000-000000000099','ba130000-0000-4000-8000-000000000002',
+          'exam-30',14900,30,'failed',now()-interval '2 days');
+}
+step verify_orphan {
+  select public.fixture_reserve()->>'id'='ba130000-0000-4000-8000-000000000099' as recovered_order;
+}
+step wrong_owner {
+  select public.reconcile_payment_link('by_ba130000000040008000000000000099','plink_Fixture','paid',14900,
+    'INR',14900,jsonb_build_object('order_id','ba130000-0000-4000-8000-000000000099',
+    'user_id','ba130000-0000-4000-8000-000000000001','plan_code','exam-30'),null,'fixtureOne','first')
+    ->>'error'='ORDER_MISMATCH' as rejected_owner;
+}
+step legacy_paid {
+  select public.reconcile_payment_link('by_ba130000000040008000000000000099','plink_Fixture','paid',14900,
+    'INR',14900,jsonb_build_object('order_id','ba130000-0000-4000-8000-000000000099',
+    'user_id','ba130000-0000-4000-8000-000000000002','plan_code','exam-30'),null,'fixtureOne','first')
+    ->>'status'='paid' as recovered_link;
+}
+step begin_tx { begin; }
+step reserve { select public.fixture_reserve()->>'fresh'='true' as first_request; }
+step wrong_amount { select public.fixture_process('fixtureOne','first',100)->>'error'='ORDER_MISMATCH' as rejected; }
+step wrong_hash { select public.fixture_process('fixtureOne','other')->>'error'='EVENT_MISMATCH' as rejected; }
+step settle { select public.fixture_process('fixtureOne','first')->>'status'='paid' as processed; }
+step release { commit; }
+step interrupt { rollback; }
+step check_order {
+  select count(*)=1 and bool_and(provider_reference='by_'||replace(id::text,'-','')
+    and status='created' and provider_link_id is null) as single_reservation from public.payment_orders;
+}
+step check_grant {
+  select count(*)=1 and bool_and(status='paid' and provider_link_id='plink_Fixture'
+    and entitlement_expires_at='2099-01-31 00:00:00+00') and
+    (select trial_ends_at='2099-01-31 00:00:00+00' and device_limit=2 from public.profiles
+     where user_id='ba130000-0000-4000-8000-000000000002') and
+    (select trial_ends_at is null and device_limit=15 from public.profiles
+     where user_id='ba130000-0000-4000-8000-000000000001') and
+    (select processed_at is not null from public.payment_events where provider_event_id='fixtureOne')
+    as exact_grant from public.payment_orders;
+}
+
+session two
+step retry_order { select public.fixture_reserve()->>'fresh'='false' as reused; }
+step retry_event { select public.fixture_process('fixtureOne','first')->>'duplicate'='true' as duplicate; }
+step recover { select public.fixture_process('fixtureOne','first')->>'status'='paid' as recovered; }
+step other_event { select public.fixture_process('fixtureTwo','second')->>'status'='paid' as settled; }
+
+permutation permanent begin_tx reserve retry_order release check_order
+permutation reserve wrong_amount wrong_hash begin_tx settle retry_event release check_grant
+permutation reserve begin_tx settle recover interrupt check_grant
+permutation reserve begin_tx settle other_event release check_grant
+permutation orphan verify_orphan wrong_owner begin_tx legacy_paid other_event release check_grant

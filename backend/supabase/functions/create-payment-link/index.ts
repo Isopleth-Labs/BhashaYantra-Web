@@ -2,6 +2,21 @@ import { authenticatePaymentUser, isPurchasePlanId, PURCHASE_PLANS, serviceEnvir
 import { consumeRateLimit, rateLimitResponse, RateLimitUnavailableError } from "../_shared/rate-limit.ts";
 import { bearerToken, isAllowedOrigin, jsonResponse, jwtSubject, optionsResponse, readJsonObject, requestBodyFailure } from "../_shared/security.ts";
 
+const links = "https://api.razorpay.com/v1/payment_links";
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+type Link = {
+  id: string; reference_id: string; amount: number; amount_paid: number; currency: string;
+  status: string; short_url: string; expire_by: number; accept_partial: boolean;
+  notes: { order_id: string; user_id: string; plan_code: string };
+};
+
+async function checkedJson(url: string, init: RequestInit, timeout = 10_000) {
+  const response = await fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(timeout) });
+  if (!response.ok) throw new Error("Unconfirmed response");
+  return await response.json();
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return optionsResponse(request);
   if (!isAllowedOrigin(request)) return jsonResponse(request, { error: "Request origin is not allowed" }, 403);
@@ -42,78 +57,118 @@ Deno.serve(async (request) => {
     const plan = PURCHASE_PLANS[planId];
     const environment = serviceEnvironment();
 
-    const insertResponse = await fetch(`${environment.restUrl}/payment_orders`, {
-      signal: AbortSignal.timeout(10_000),
-      method: "POST",
-      headers: serviceHeaders(environment.serviceRoleKey, "return=representation"),
-      body: JSON.stringify({
-        user_id: subject,
-        plan_code: planId,
-        amount_paise: plan.amountPaise,
-        duration_days: plan.durationDays,
-      }),
+    const key = body.requestId;
+    const cancel = body.cancelOrderId;
+    if ((key !== undefined && (typeof key !== "string" || !uuid.test(key))) ||
+        (cancel !== undefined && (typeof cancel !== "string" || !uuid.test(cancel) || key !== undefined))) {
+      return jsonResponse(request, { error: "Invalid checkout request" }, 400);
+    }
+    const headers = serviceHeaders(environment.serviceRoleKey);
+    const reservation = await checkedJson(environment.restUrl + "/rpc/reserve_payment_order", {
+      method: "POST", headers,
+      body: JSON.stringify({ p_user: subject, p_plan: planId, p_amount: plan.amountPaise,
+        p_days: plan.durationDays, p_key: key ?? null, p_cancel: cancel ?? null }),
     });
-    const inserted = await insertResponse.json().catch(() => null) as null | Array<{ id?: string }>;
-    orderId = inserted?.[0]?.id ?? "";
-    if (!insertResponse.ok || !orderId) throw new Error("Payment order could not be created");
+    if (reservation?.error === "ALREADY_PERMANENT_PRO") {
+      return jsonResponse(request, { error: "Permanent Pro is already active", code: reservation.error }, 409);
+    }
+    if (reservation?.error || reservation?.plan_code !== planId ||
+        ["paid", "expired", "cancelled"].includes(reservation.status)) {
+      return jsonResponse(request, { error: "Checkout unavailable", code: "CHECKOUT_CONFLICT" }, 409);
+    }
+    if (typeof reservation.id !== "string" || !uuid.test(reservation.id) ||
+        (cancel && cancel !== reservation.id) || reservation.amount_paise !== plan.amountPaise ||
+        reservation.currency !== "INR") throw new Error("Invalid order");
+    orderId = reservation.id;
+    const reference = "by_" + orderId.replaceAll("-", "");
+    if (reservation.provider_reference !== null && reservation.provider_reference !== reference) {
+      throw new Error("Invalid reference");
+    }
 
-    const referenceId = `by_${orderId.replaceAll("-", "")}`;
-    const providerResponse = await fetch("https://api.razorpay.com/v1/payment_links/", {
-      signal: AbortSignal.timeout(20_000),
-      method: "POST",
-      headers: {
-        Authorization: `Basic ${btoa(`${keyId}:${keySecret}`)}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        amount: plan.amountPaise,
-        currency: "INR",
-        accept_partial: false,
-        reference_id: referenceId,
-        description: `BhashaYantra ${plan.name}`,
-        expire_by: Math.floor(Date.now() / 1_000) + 86_400,
-        customer: user.email ? { email: user.email } : undefined,
-        notify: { sms: false, email: false },
-        reminder_enable: false,
-        notes: { order_id: orderId, user_id: subject, plan_code: planId },
-      }),
-    });
-    const provider = await providerResponse.json().catch(() => null) as null | { id?: string; short_url?: string; status?: string };
-    if (!providerResponse.ok || !provider?.id || !provider.short_url) throw new Error("Payment provider rejected the request");
+    const providerHeaders = {
+      Authorization: "Basic " + btoa(keyId + ":" + keySecret),
+      "Content-Type": "application/json",
+    };
+    const lookup = async (): Promise<Link | null> => {
+      const result = await checkedJson(links + "?reference_id=" + reference, { headers: providerHeaders });
+      if (!Array.isArray(result?.payment_links) || result.payment_links.length > 1 ||
+          (result.payment_links.length && !result.payment_links[0]?.id)) throw new Error("Ambiguous lookup");
+      return result.payment_links[0] ?? null;
+    };
+    function matches(value: Link | null): value is Link {
+      return !!value && typeof value.id === "string" && /^plink_[A-Za-z0-9]+$/u.test(value.id) &&
+        (!reservation.provider_link_id || reservation.provider_link_id === value.id) &&
+        value.reference_id === reference && value.notes?.order_id === orderId &&
+        value.notes.user_id === subject && value.notes.plan_code === planId &&
+        value.amount === plan.amountPaise && value.currency === "INR" && value.accept_partial === false &&
+        ["created", "paid", "expired", "cancelled"].includes(value.status) &&
+        value.amount_paid === (value.status === "paid" ? plan.amountPaise : 0);
+    }
 
-    const updateResponse = await fetch(`${environment.restUrl}/payment_orders?id=eq.${encodeURIComponent(orderId)}&user_id=eq.${encodeURIComponent(subject)}`, {
-      signal: AbortSignal.timeout(10_000),
-      method: "PATCH",
-      headers: serviceHeaders(environment.serviceRoleKey),
-      body: JSON.stringify({
-        provider_reference: referenceId,
-        provider_link_id: provider.id,
-        checkout_url: provider.short_url,
-        status: "link_created",
-        updated_at: new Date().toISOString(),
-      }),
-    });
-    if (!updateResponse.ok) throw new Error("Payment order could not be finalized");
-    return jsonResponse(request, {
-      orderId,
-      checkoutUrl: provider.short_url,
-      status: "link_created",
-      expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
-    });
+    // Recover before issuing another POST. Never mint a replacement reference
+    // for an uncertain create, even after a process restart.
+    let link = reservation.fresh === true && !cancel ? null : await lookup();
+    if (!link && !cancel && !reservation.provider_link_id && reservation.provider_reference === reference &&
+        (reservation.fresh === true || reservation.retry_create === true)) {
+      try {
+        link = await checkedJson(links + "/", {
+          method: "POST", headers: providerHeaders,
+          body: JSON.stringify({
+            amount: plan.amountPaise, currency: "INR", accept_partial: false,
+            reference_id: reference, description: "BhashaYantra " + plan.name,
+            expire_by: Math.floor(Date.now() / 1_000) + 86_400,
+            customer: user.email ? { email: user.email } : undefined,
+            notify: { sms: false, email: false }, reminder_enable: false,
+            notes: { order_id: orderId, user_id: subject, plan_code: planId },
+          }),
+        }, 20_000);
+      } catch { link = null; }
+      if (!matches(link)) link = await lookup();
+    }
+    if (!matches(link)) throw new Error("Link not confirmed");
+    if (cancel && link.status === "created") {
+      const original = link.id;
+      // A missing acknowledgement is not evidence of cancellation.
+      await checkedJson(links + "/" + original + "/cancel", {
+        method: "POST", headers: providerHeaders,
+      }).catch(() => null);
+      link = await lookup();
+      if (!matches(link) || original !== link.id || link.status === "created") throw new Error("Cancellation pending");
+    }
+    if (link.status === "created" && (typeof link.short_url !== "string" ||
+        !/^https:\/\/(?:rzp\.io|pages\.razorpay\.com)\/[A-Za-z0-9_/?=&.-]+$/u.test(link.short_url) ||
+        !Number.isSafeInteger(link.expire_by) || link.expire_by <= Date.now() / 1000)) {
+      throw new Error("Invalid checkout destination");
+    }
+    const url = link.status === "created" ? link.short_url : null;
+    const result = await checkedJson(environment.restUrl + "/rpc/reconcile_payment_link", {
+      method: "POST", headers,
+      body: JSON.stringify({ p_reference: reference, p_link: link.id, p_status: link.status,
+        p_amount: link.amount, p_currency: link.currency, p_paid: link.amount_paid,
+        p_notes: link.notes, p_url: url, p_event: null, p_hash: null }),
+    }).catch(() => null);
+    if (result?.error) throw new Error("Order conflict");
+    const expected = link.status === "created" ? "link_created" : link.status;
+    if (link.status === "paid") {
+      return jsonResponse(request, { error: "Check payment status", code: "PAYMENT_RECEIVED", orderId }, 409);
+    }
+    if (result?.id !== orderId || result.link !== link.id || result.status !== expected) {
+      // A commit can succeed even when PostgREST times out. Read back the
+      // exact binding. Never mark it failed or cancel based on transport alone.
+      const rows = await checkedJson(environment.restUrl + "/payment_orders?select=id,status,provider_link_id,provider_reference,checkout_url&id=eq." +
+        orderId + "&user_id=eq." + encodeURIComponent(subject), { headers });
+      const row = Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
+      if (row?.id !== orderId || row.provider_reference !== reference || row.provider_link_id !== link.id ||
+          row.status !== expected || row.checkout_url !== url) throw new Error("Unconfirmed binding");
+    }
+    if (cancel && link.status === "cancelled") return jsonResponse(request, { orderId, status: link.status });
+    if (link.status !== "created") return jsonResponse(request, { error: "Checkout closed", orderId, status: link.status }, 409);
+    return jsonResponse(request, { orderId, checkoutUrl: url, status: "link_created",
+      expiresAt: new Date(link.expire_by * 1000).toISOString() });
   } catch (error) {
     const bodyFailure = requestBodyFailure(request, error);
     if (bodyFailure) return bodyFailure;
-    if (orderId) {
-      try {
-        const environment = serviceEnvironment();
-        await fetch(`${environment.restUrl}/payment_orders?id=eq.${encodeURIComponent(orderId)}&status=eq.created`, {
-          signal: AbortSignal.timeout(10_000),
-          method: "PATCH",
-          headers: serviceHeaders(environment.serviceRoleKey),
-          body: JSON.stringify({ status: "failed", updated_at: new Date().toISOString() }),
-        });
-      } catch { /* The generic response below is authoritative. */ }
-    }
-    return jsonResponse(request, { error: "Secure checkout is not available yet" }, 503);
+    return jsonResponse(request, { error: "Secure checkout is temporarily unavailable",
+      code: "CHECKOUT_UNCONFIRMED", orderId: orderId || undefined }, 503);
   }
 });

@@ -37,6 +37,7 @@ export const backendSourcePaths = Object.freeze([
   'supabase/migrations/20261113090000_email_provider_health.sql',
   'supabase/migrations/20261206160000_arena_private_rooms.sql',
   'supabase/migrations/20261206170000_arena_challenge_agreement.sql',
+  'supabase/migrations/20261228185500_payment_link_recovery.sql',
   'supabase/migrations/meta/20260803092709_snapshot.json',
   'supabase/migrations/meta/_journal.json',
   'supabase/templates/confirmation.html',
@@ -54,6 +55,7 @@ export const webSourcePaths = Object.freeze([
   'supabase/migrations/20261113090000_email_provider_health.sql',
   'supabase/migrations/20261206160000_arena_private_rooms.sql',
   'supabase/migrations/20261206170000_arena_challenge_agreement.sql',
+  'supabase/migrations/20261228185500_payment_link_recovery.sql',
   'supabase/tests/fresh-authorization.test.sql',
   'supabase/tests/email-health.test.sql',
 ]);

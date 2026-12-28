@@ -13,7 +13,8 @@
     "The legacy keep-alive handler loads its SHA-256 verifier from server-only configuration before limiter or database I/O.",
     "Arena room and Realtime authorization SQL was authored for this feature branch and tested in an isolated local Supabase project.",
     "Aegis local source review updated bounded request reading, CORS cache variance and OTP cache validation. Hosted source was not changed.",
-    "V2 beta preparation added a server-configured single HTTPS origin and moved registration and translation input validation ahead of account-service calls."
+    "V2 beta preparation added a server-configured single HTTPS origin and moved registration and translation input validation ahead of account-service calls.",
+    "Payment recovery adds a forward migration and updates the checkout and webhook handlers. Activation is a separate prerequisite. No hosted changes."
   ],
   "files": [
     {
@@ -64,7 +65,7 @@
     {
       "path": "supabase/functions/create-payment-link/index.ts",
       "sourceSha256": "2ebad6d5fde1572def4c4d4618994e6567dac6c9712d69f4275a39e5ba485548",
-      "importedSha256": "077bd221862b31907c6d9a937dfacd430f619de800185c393a0171972ce70c6a"
+      "importedSha256": "df5de23e34d63323e1cec95a9362f12984eeee253de28ca0684e454433c33a8b"
     },
     {
       "path": "supabase/functions/email-health/index.ts",
@@ -89,7 +90,7 @@
     {
       "path": "supabase/functions/razorpay-webhook/index.ts",
       "sourceSha256": "3358a06af8e5e0f203460ef516ef0e4c6ef93f286c9ea56992b15248b4ae2c51",
-      "importedSha256": "4b84905d921ac1e7d2362cf5ab18caf6bacdeeda2f661f40fdf3896830209e6d"
+      "importedSha256": "05b481f0ed12ac090dfcc3bf3e8893200bf485fcd83a41bd00b79219d2764065"
     },
     {
       "path": "supabase/functions/register-device/index.ts",
@@ -200,6 +201,11 @@
       "path": "supabase/migrations/20261206170000_arena_challenge_agreement.sql",
       "sourceSha256": null,
       "importedSha256": "1931d54bdbe613d8425f32608b9b2438c931fbfda9e37b85ec4997d56852d8d4"
+    },
+    {
+      "path": "supabase/migrations/20261228185500_payment_link_recovery.sql",
+      "sourceSha256": null,
+      "importedSha256": "b13f96acf1dbc93763c380b73d5fc86e5c0f3b5bb537b52cd3f5c3dc67c07da0"
     },
     {
       "path": "supabase/migrations/meta/_journal.json",
