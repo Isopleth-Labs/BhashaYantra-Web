@@ -26,7 +26,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { SelectionGroup, SelectionSurface } from "@/components/ui/selection-surface";
 import { pauseSessionClock, readSessionClock, resumeSessionClock, sessionDeadlineMs, startSessionClock, type SessionClock } from "@/application/session-clock";
-import { AUDIO_FILE_LIMIT, audioFileError, boundWorkspaceText, RECORDING_DURATION_LIMIT_MS, WORKSPACE_TEXT_LIMIT } from "@/application/workspace-input";
+import { AUDIO_FILE_LIMIT, audioFileError, audioMediaType, boundWorkspaceText, localAudioUrl, RECORDING_DURATION_LIMIT_MS, WORKSPACE_TEXT_LIMIT } from "@/application/workspace-input";
 import {
   openWindowsSpeechSettings,
   startStenographyNarration,
@@ -455,6 +455,16 @@ export function StenographyWorkspace({ defaultLanguage }: { readonly defaultLang
     setTranscript(nextTranscript);
   }
 
+  function createPlaybackUrl(source: Blob) {
+    const url = URL.createObjectURL(source);
+    const playback = localAudioUrl(url, window.location.origin);
+    if (!playback) {
+      URL.revokeObjectURL(url);
+      setAudioMessage("Unable to open local audio in this browser.");
+    }
+    return playback;
+  }
+
   function chooseAudio(file: File | undefined) {
     if (!file) return;
     const error = audioFileError(file);
@@ -462,8 +472,10 @@ export function StenographyWorkspace({ defaultLanguage }: { readonly defaultLang
       setAudioMessage(error);
       return;
     }
+    const playback = createPlaybackUrl(file.slice(0, file.size, audioMediaType(file)));
+    if (!playback) return;
     resetSession(profile);
-    setAudioUrl(URL.createObjectURL(file));
+    setAudioUrl(playback);
     setAudioName(file.name);
     setAudioDuration(undefined);
     setVoiceEnabled(false);
@@ -556,8 +568,10 @@ export function StenographyWorkspace({ defaultLanguage }: { readonly defaultLang
           setAudioMessage(stopMessage ?? "No audio was captured. Try recording again or import an audio file.");
           return;
         }
+        const playback = createPlaybackUrl(blob);
+        if (!playback) return;
         stopPlayback(true);
-        setAudioUrl(URL.createObjectURL(blob));
+        setAudioUrl(playback);
         setAudioName(`${profile.shortName.replace(/\s+/gu, "-").toLocaleLowerCase()}-human-recording.webm`);
         setAudioDuration(undefined);
         setVoiceEnabled(false);

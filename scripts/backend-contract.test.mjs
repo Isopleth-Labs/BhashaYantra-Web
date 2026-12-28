@@ -219,6 +219,38 @@ const currentProfile = overrides => ({
   trial_ends_at: null, device_limit: 1, ...overrides,
 });
 const translationRequest = { text: 'Hello', sourceLanguage: 'en', targetLanguage: 'hi', deviceHash };
+function isGoogleTranslationCall(call) {
+  const target = new URL(call.url);
+  return target.protocol === 'https:' && target.origin === 'https://translation.googleapis.com';
+}
+
+test('translation call accounting matches the HTTPS origin, including the default port only', () => {
+  assert.ok(isGoogleTranslationCall({ url: 'https://TRANSLATION.googleapis.com:443/language/translate/v2' }));
+  for (const url of [
+    'https://translation.googleapis.com.example.invalid/',
+    'https://translation.googleapis.com@example.invalid/',
+    'https://translation.googleapis.com:444/',
+    'http://translation.googleapis.com/',
+    'blob:https://translation.googleapis.com/test',
+  ]) assert.equal(isGoogleTranslationCall({ url }), false);
+});
+
+test('Google translation decodes supported entities once and preserves literal and unknown entities', async () => {
+  const source = "नमस्ते &amp;&amp; &quot;hi&#39; &lt;x&gt; &amp;lt; &amp;#39; &amp;amp; &other; &lt";
+  const app = runtime({ environment: { GOOGLE_CLOUD_TRANSLATE_KEY: 'synthetic-provider-only' },
+    network: accountNetwork({ onward: call => {
+      assert.ok(isGoogleTranslationCall(call));
+      return json({ data: { translations: [{ translatedText: source, detectedSourceLanguage: 'en' }] } });
+    } }) });
+  const response = await app.invoke('translate-text', translationRequest, { authorization: 'Bearer ' + token() });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Content-Type'), 'application/json');
+  assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+  const result = await response.json();
+  assert.equal(result.detectedSourceLanguage, 'en');
+  assert.equal(result.translatedText, "नमस्ते && \"hi' <x> &lt; &#39; &amp; &other; &lt");
+});
 
 function accountNetwork({ profile = currentProfile(), devices = [{ user_id: userId, device_hash: deviceHash, revoked_at: null }], deviceCount, countHeader, onward } = {}) {
   return call => {
@@ -691,7 +723,7 @@ test('a licensed translation requires the matching current unrevoked installatio
       const response = await app.invoke('translate-text', fixture.body ?? translationRequest, { authorization: `Bearer ${token()}` });
       assert.equal(response.status, 403);
       assert.deepEqual(await response.json(), { error: 'This device is not authorized for product access' });
-      assert.equal(app.calls.some(call => call.url.startsWith('https://translation.googleapis.com')), false);
+      assert.equal(app.calls.some(isGoogleTranslationCall), false);
       assert.equal(app.calls.some(call => call.url === cacheUrl), false);
     });
   }
@@ -732,7 +764,7 @@ test('current dated trials and permanent paid access retain licensed translation
       const response = await app.invoke('translate-text', translationRequest, { authorization: `Bearer ${token()}` });
       assert.equal(response.status, 200);
       assert.deepEqual(await response.json(), { translatedText: 'नमस्ते & स्वागत', provider: 'google-cloud' });
-      assert.equal(app.calls.filter(call => call.url.startsWith('https://translation.googleapis.com')).length, 1);
+      assert.equal(app.calls.filter(isGoogleTranslationCall).length, 1);
     });
   }
 });
@@ -745,6 +777,48 @@ const cloudflareEnvironment = Object.freeze({
   GOOGLE_CLOUD_TRANSLATE_KEY: 'synthetic-unused-google',
 });
 const cloudflareRequest = { ...translationRequest, provider: 'cloudflare-ai' };
+
+function isTranslationProviderCall(call) {
+  const target = new URL(call.url);
+  return isGoogleTranslationCall(call) || (target.protocol === 'https:' && target.origin === 'https://api.cloudflare.com');
+}
+
+test('translation rejects redirects before sending text or credentials to another endpoint', async t => {
+  for (const [provider, endpoint] of [
+    ['google-cloud', 'https://translation.googleapis.com/language/translate/v2'],
+    ['cloudflare-ai', cloudflareUrl],
+  ]) {
+    await t.test(provider, async () => {
+      const outbound = [];
+      const app = runtime({ environment: cloudflareEnvironment, network: accountNetwork({ onward: call => {
+        outbound.push([call.url, call.redirect]);
+        throw new TypeError('synthetic private redirect detail');
+      } }) });
+      const response = await app.invoke('translate-text', { ...translationRequest, provider }, { authorization: 'Bearer ' + token() });
+      assert.deepEqual(outbound, [[endpoint, 'error']]);
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), { error: 'Translation service is unavailable' });
+    });
+  }
+});
+
+test('Google translation rejects malformed provider data without forwarding provider details', async t => {
+  for (const [name, responseFor] of [
+    ['invalid JSON', () => new Response('private-detail')],
+    ['null envelope', () => json(null)],
+    ['keyed object instead of list', () => json({ data: { translations: { 0: { translatedText: 'private-detail' } } } })],
+    ['non-string text', () => json({ data: { translations: [{ translatedText: { value: 'private-detail' } }] } })],
+    ['blank text', () => json({ data: { translations: [{ translatedText: '  ' }] } })],
+    ['invalid language metadata', () => json({ data: { translations: [{ translatedText: 'hi', detectedSourceLanguage: ['private-detail'] }] } })],
+  ]) {
+    await t.test(name, async () => {
+      const app = runtime({ environment: cloudflareEnvironment, network: accountNetwork({ onward: responseFor }) });
+      const response = await app.invoke('translate-text', translationRequest, { authorization: 'Bearer ' + token() });
+      assert.equal(response.status, 502);
+      assert.deepEqual(await response.json(), { error: 'Translation failed' });
+    });
+  }
+});
 
 test('Cloudflare translation is explicit and unknown providers never select a fallback', async t => {
   for (const provider of [null, '', 'google', 'https://other.example.invalid', '@cf/meta/another-model', 1, {}]) {
@@ -795,7 +869,7 @@ test('Cloudflare translation retains fresh identity, expiry and device authoriza
     await t.test(fixture.name, async () => {
       const app = runtime({ environment: cloudflareEnvironment, network: accountNetwork(fixture) });
       assert.equal((await app.invoke('translate-text', cloudflareRequest, { authorization: `Bearer ${token()}` })).status, 403);
-      assert.equal(app.calls.some(call => call.url === cacheUrl || /api\.cloudflare\.com|translation\.googleapis\.com/.test(call.url)), false);
+      assert.equal(app.calls.some(call => call.url === cacheUrl || isTranslationProviderCall(call)), false);
     });
   }
 });
@@ -815,7 +889,7 @@ test('Cloudflare inference shares the existing per-user request and daily charac
       assert.equal(response.status, 429);
       assert.equal(response.headers.get('Retry-After'), '17');
       assert.equal(limitCalls, deniedCall);
-      assert.equal(app.calls.some(call => /api\.cloudflare\.com|translation\.googleapis\.com/.test(call.url)), false);
+      assert.equal(app.calls.some(isTranslationProviderCall), false);
     });
   }
 });
@@ -837,7 +911,7 @@ test('Cloudflare translation uses only the fixed model, trimmed secret and allow
         url: 'https://other.example.invalid', model: '@cf/another-paid-model' }, { authorization: `Bearer ${token()}` });
       assert.equal(response.status, 200);
       assert.deepEqual(await response.json(), { translatedText: 'नमस्ते', provider: 'cloudflare-ai' });
-      assert.equal(app.calls.filter(call => /api\.cloudflare\.com|translation\.googleapis\.com/.test(call.url)).length, 1);
+      assert.equal(app.calls.filter(isTranslationProviderCall).length, 1);
     });
   }
 });
@@ -871,7 +945,7 @@ test('Cloudflare failures, malformed envelopes and exhausted quota expose no pro
       assert.equal(body.includes('synthetic-cloudflare-only'), false);
       assert.equal(body.includes(cloudflareAccountId), false);
       assert.equal(response.headers.get('Retry-After'), null);
-      assert.equal(app.calls.filter(call => /api\.cloudflare\.com|translation\.googleapis\.com/.test(call.url)).length, 1);
+      assert.equal(app.calls.filter(isTranslationProviderCall).length, 1);
     });
   }
 });
@@ -914,7 +988,7 @@ test('unavailable or malformed exact device counts never reach the licensed prov
     const response = await app.invoke('translate-text', translationRequest, { authorization: `Bearer ${token()}` });
     assert.equal(response.status, 503);
     assert.deepEqual(await response.json(), { error: 'Device licensing is unavailable' });
-    assert.equal(app.calls.some(call => call.url.startsWith('https://translation.googleapis.com')), false);
+    assert.equal(app.calls.some(isGoogleTranslationCall), false);
     assert.equal(app.calls.some(call => call.url === cacheUrl), false);
   }
 });
@@ -974,7 +1048,7 @@ test('Auth, profile and device transport deadlines fail closed before translatio
       assert.equal(response.status, 503);
       assert.ok(stalledSignal instanceof AbortSignal);
       assert.equal(stalledSignal.aborted, true);
-      assert.equal(app.calls.some(call => call.url.startsWith('https://translation.googleapis.com')), false);
+      assert.equal(app.calls.some(isGoogleTranslationCall), false);
     });
   }
 });
