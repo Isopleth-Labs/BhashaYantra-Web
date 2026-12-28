@@ -40,6 +40,23 @@
 .titan-keyboard > button { justify-self: start; }
 .titan-keyboard > div { display: flex; flex-wrap: wrap; gap: 4px; }
 .titan-keyboard button { min-width: 40px; padding-inline: 7px; }
+/* Keep the selected layout distinct from a lingering touch hover. */
+.titan-workspace :is(.titan-actions, .titan-keyboard) button[aria-pressed=true]:enabled {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.titan-workspace .titan-keyboard button:enabled:is(:active, [data-touching]) {
+  background: var(--primary-soft);
+  color: var(--foreground);
+  box-shadow: inset 0 0 0 2px var(--primary);
+  transition: none;
+}
+@media (forced-colors: active) {
+  .titan-workspace .titan-keyboard button:enabled:is(:active, [data-touching]) { border-color: Highlight; outline: 2px solid Highlight; }
+}
 .titan-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 10px; margin: 0; }
 .titan-metrics > div { padding: 10px; background: var(--surface-muted); border: 1px solid var(--border); border-radius: 7px; }
 .titan-metrics dt { font-size: 14px; }

@@ -27,6 +27,15 @@ function hasMatchingSuffix(expected: readonly string[], actual: readonly string[
 
 /** Keeps one omitted or extra character from shifting the whole typed paper. */
 export function alignText(expectedText: string, actualText: string): readonly TextAlignmentOperation[] {
+  const { expected, operations, progressIndex } = alignAttempt(expectedText, actualText);
+  for (let index = progressIndex; index < expected.length; index += 1) {
+    operations.push({ kind: "missing", expected: expected[index], expectedIndex: index });
+  }
+  return operations;
+}
+
+/** Live feedback needs the cursor, not one missing operation per untouched code point. */
+export function alignAttempt(expectedText: string, actualText: string) {
   const expected = Array.from(expectedText);
   const actual = Array.from(actualText);
   const operations: TextAlignmentOperation[] = [];
@@ -71,13 +80,9 @@ export function alignText(expectedText: string, actualText: string): readonly Te
     actualIndex += 1;
   }
 
-  while (expectedIndex < expected.length) {
-    operations.push({ kind: "missing", expected: expected[expectedIndex], expectedIndex });
-    expectedIndex += 1;
-  }
   while (actualIndex < actual.length) {
     operations.push({ kind: "extra", actual: actual[actualIndex], actualIndex });
     actualIndex += 1;
   }
-  return operations;
+  return { expected, operations, progressIndex: expectedIndex };
 }
