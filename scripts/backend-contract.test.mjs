@@ -1276,11 +1276,11 @@ test('permanent checkout guard blocks provider I/O and mismatched keys cannot ca
     const response = await denied.invoke();
     assert.equal(response.status, 409);
     assert.equal((await response.json()).code, code);
-    assert.equal(denied.calls.some(c => c.url.includes('razorpay.com')), false);
+    assert.deepEqual(denied.calls.map(c => c.url), [serviceUrl + '/auth/v1/user', cacheUrl, serviceUrl + '/rest/v1/rpc/reserve_payment_order']);
   }
   const fixture = checkoutFixture(reservedOrder, () => assert.fail());
   assert.equal((await fixture.invoke({ requestId: orderId, cancelOrderId: orderId })).status, 400);
-  assert.equal(fixture.calls.some(c => c.url.includes('razorpay.com')), false);
+  assert.deepEqual(fixture.calls.map(c => c.url), [serviceUrl + '/auth/v1/user', cacheUrl]);
 });
 
 test('signed webhook requires a matching paid settlement and retries an unconfirmed transaction', async () => {
