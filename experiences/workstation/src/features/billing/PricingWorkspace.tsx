@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { FunctionsHttpError } from "@supabase/supabase-js";
 import { ArrowLeft, Building2, Check, CreditCard, ExternalLink, Laptop, LoaderCircle, LockKeyhole, ShieldCheck, Sparkles, UserRound, Zap } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -19,7 +18,8 @@ interface PendingCheckout {
 }
 
 async function pendingCheckout(error: unknown, selected: PlanId): Promise<PendingCheckout | null> {
-  if (!(error instanceof FunctionsHttpError) || !(error.context instanceof Response) || error.context.status !== 409) return null;
+  if (!(error instanceof Error) || !("context" in error) ||
+      !(error.context instanceof Response) || error.context.status !== 409) return null;
   const result = await error.context.json().catch(() => null);
   const order = result?.pendingOrder;
   if (result?.code !== "PENDING_CHECKOUT" || typeof order?.orderId !== "string" ||
