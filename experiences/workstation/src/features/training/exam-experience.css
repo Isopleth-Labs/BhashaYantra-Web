@@ -120,6 +120,37 @@ body:has(.exam-experience) .app-body.exam-active > .workspace { padding: 0; }
 .exam-print-caption h2 { margin: 0 0 4px; font-size: 17px; }
 .exam-print-caption small { color: var(--muted-foreground); }
 .exam-experience.session-active { padding: 0; }
+/* Let the stage scroll when the keyboard leaves less than a full editor. */
+.exam-mode-practice.session-active { grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
+.exam-mode-practice .exam-stage-shell { overflow-y: auto; scroll-padding-block: 12px; }
+.exam-mode-practice .exam-stage-shell > :not(.exam-stage-panels) { flex-shrink: 0; }
+.exam-mode-practice .exam-stage-panels {
+  flex: 1 0 auto;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(min-content, .95fr) minmax(min-content, 1.05fr);
+}
+.exam-mode-practice .exam-stage-panel { min-height: min-content; }
+.exam-mode-practice .exam-stage-reference { contain: size; min-height: 5.5em; }
+.exam-mode-practice .exam-stage-editor { contain: size; min-height: 7rem; }
+.exam-mode-practice .exam-stage-editor.converted { min-height: 11rem; }
+.exam-mode-practice .exam-stage-clock strong { display: inline-block; }
+.exam-mode-practice .exam-stage-stats { line-height: 1.5; }
+.exam-mode-practice .exam-stage-footer > div:last-of-type .app-button:first-child:not(:last-child) { min-width: 6.5rem; }
+.practice-sound { min-width: 0; max-width: 100%; }
+.practice-sound summary { padding: 10px 6px; cursor: pointer; font-weight: 600; color: var(--foreground); }
+.exam-mode-practice .exam-stage-shell :is(button, summary, select):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.practice-sound > div { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px; background: var(--surface-muted); border-radius: 8px; }
+@media (max-width: 720px) {
+  .exam-mode-practice .exam-stage-footer { grid-template-columns: minmax(0, 1fr); }
+  .exam-mode-practice .exam-stage-footer > div { justify-content: space-between; }
+  .exam-mode-practice .exam-stage-footer > div:last-of-type > button { flex: 1; }
+  .exam-mode-practice .exam-stage-footer :is(button, select, summary) { min-height: 44px; }
+  .practice-sound[open] { width: 100%; }
+  .exam-mode-practice .exam-stage-stats { row-gap: 2px; padding: 6px 12px; }
+}
 /* Allocate the preview/status bars outside the timed desk rather than adding
    them to a second full viewport; otherwise the Submit row falls below screen. */
 body:has(.exam-experience.session-active) #root { display: flex; flex-direction: column; height: 100dvh; min-height: 0; overflow: hidden; }

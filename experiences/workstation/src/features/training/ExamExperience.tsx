@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { EyeOff, FileText, Pause, Play, Printer, Volume2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { armTypingFeedback, cancelTypingFeedback, playTypingFeedback } from "@/application/typing-feedback";
@@ -18,8 +18,8 @@ import { createExamResultSnapshot, type ExamResultSnapshot } from "@/domain/trai
 import { expandExamReferenceSource, getEvaluationSeconds } from "@/domain/training/exam-session-runtime";
 import { createExamAttemptReceipt, EXAM_SPEED_LABELS } from "@/domain/training/exam-attempt-receipt";
 import { createMistakePractice, createPracticeExcerpt, practiceReferenceError, type PracticeLengthUnit } from "@/domain/training/practice-tools";
-import { countWords, formatExamText, getCompactHighlightSegments, isCompleteCodePointPrefix, type MockExamStatus, type PassageHighlightMode } from "@/domain/training/mock-exam-engine";
-import { analyzeWeakKeys, calculateTrainingScore, type KeyMistake } from "@/domain/training/training-engine";
+import { countWords, formatExamText, getCompactHighlightSegments, getLivePracticeFeedback, type MockExamStatus, type PassageHighlightMode } from "@/domain/training/mock-exam-engine";
+import { analyzeWeakKeys, type KeyMistake } from "@/domain/training/training-engine";
 import type { TrainingAttempt } from "@/domain/training/training-attempt";
 import { typingSourceToUnicode, unicodeToTypingSource } from "@/domain/typing/typing-engine";
 import { getDisplayFont, TYPING_LAYOUT_PROFILES, type ReadyTypingLayoutId, type UnicodeDisplayFontId } from "@/domain/typing/typing-profiles";
@@ -35,7 +35,9 @@ import { PrivatePassageLibrary } from "./PrivatePassageLibrary";
 import { ExamPaperPrintPreview } from "./ExamPaperPrintPreview";
 import { AhcPairedRehearsal, type AhcPartRun } from "./AhcPairedRehearsal";
 import type { PaperPrintItem } from "./exam-paper-print";
+import { clusterInteriors, practiceSpans } from "./practice-clusters";
 import "./exam-experience.css";
+import "./practice-feedback.css";
 
 export interface ExamExperienceProps {
   readonly layout: ReadyTypingLayoutId; readonly displayFont: UnicodeDisplayFontId;
@@ -53,6 +55,30 @@ interface Run {
 }
 function time(seconds: number) { const n = Math.max(0, Math.ceil(seconds)); return `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`; }
 function id() { return globalThis.crypto?.randomUUID?.() ?? `exam-${Date.now()}-${Math.random().toString(16).slice(2)}`; }
+
+// Typing updates the answer and feedback. Keep the clock and controls on their own cadence.
+const ExamStageHeader = memo(function ExamStageHeader({ title, material, layout, session, clockLabel, clock, onStatus, onLeave }: {
+  readonly title: string; readonly material?: string; readonly layout: string; readonly session?: string;
+  readonly clockLabel: string; readonly clock: string;
+  readonly onStatus: (message: string) => void; readonly onLeave: () => void;
+}) {
+  return <header className="exam-stage-header">
+    <div><h1>{title}</h1><p>{material} · {layout} · Session {session}</p></div>
+    <div className="exam-stage-clock">
+      <div><small>{clockLabel}</small><strong role="timer" aria-live="off">{clock}</strong></div>
+      <ExamFullscreenButton onStatus={onStatus} />
+      <Button size="sm" variant="outline" onClick={onLeave}>Leave run</Button>
+    </div>
+  </header>;
+});
+
+const ExamTextSize = memo(function ExamTextSize({ value, onChange }: {
+  readonly value: number; readonly onChange: (size: number) => void;
+}) {
+  return <label>Text size<select aria-label="Exam text size" value={value} onChange={event => onChange(Number(event.target.value))}>
+    {[18, 20, 22, 24, 26, 30].map(n => <option key={n} value={n}>{n}px</option>)}
+  </select></label>;
+});
 
 const ExamStageReference = memo(function ExamStageReference({ text, repeat, segments, font, fontSize, panel }: {
   readonly text: string; readonly repeat: boolean; readonly segments: ReturnType<typeof getCompactHighlightSegments>;
@@ -170,16 +196,19 @@ function ExamExperienceSession({ layout, displayFont, onExit, onLayoutChange, pr
   const actual = useMemo(() => needsProjection ? typingSourceToUnicode(source, layout).output : "", [needsProjection, source, layout]);
   const matterReadiness = useMemo(() => prepared ? getRehearsalMatterReadiness(profile, prepared.keys, prepared.target) : null, [prepared, profile]);
   const completionReady = !requiresCompletedPassage || hasExamReferenceWordCount(runSnapshot?.baseReference ?? expected, actual);
-  const stats = useMemo(() => {
-    if (!plan.showLiveStats) return null;
-    if (isCompleteCodePointPrefix(expected, actual)) return { correctCharacters: Array.from(actual).length, substitutedCharacters: 0, extraCharacters: 0 };
-    return calculateTrainingScore(expected, actual, "live");
-  }, [plan.showLiveStats, expected, actual]);
+  const live = useMemo(() => plan.showLiveStats
+    ? getLivePracticeFeedback(expected, actual, showReference ? plan.highlightMode : "none")
+    : null, [plan.showLiveStats, plan.highlightMode, showReference, expected, actual]);
+  const stats = live?.stats;
   const feedbackText = hasReferenceFeedback ? actual : "";
   const segments = useMemo(() => {
     if (!showReference) return [];
-    return ddaFeedback ? getDdaWordFeedback(expected, feedbackText).segments : getCompactHighlightSegments(expected, feedbackText, plan.highlightMode);
-  }, [showReference, ddaFeedback, expected, feedbackText, plan.highlightMode]);
+    if (ddaFeedback) return getDdaWordFeedback(expected, feedbackText).segments;
+    return live?.segments ?? getCompactHighlightSegments(expected, feedbackText, plan.highlightMode);
+  }, [showReference, ddaFeedback, live, expected, feedbackText, plan.highlightMode]);
+  const clusterMap = useMemo(() => showReference && mode === "practice" && plan.highlightMode === "letter"
+    ? clusterInteriors(expected) : null, [showReference, mode, plan.highlightMode, expected]);
+  const visibleSegments = useMemo(() => practiceSpans(expected, segments, clusterMap), [expected, segments, clusterMap]);
   const compatible = isExamProfileCompatibleWithLayout(profile, layout) && Boolean(prepared)
     && (!profile.requiredDisplayFontId || profile.requiredDisplayFontId === displayFont)
     && !(mode === "exam" && profile.rehearsalUnavailableReason);
@@ -207,14 +236,14 @@ function ExamExperienceSession({ layout, displayFont, onExit, onLayoutChange, pr
   }, [pairedPart, repository]);
   useEffect(() => () => { cancelTypingFeedback(); }, []);
 
-  function reset() {
+  const reset = useCallback(() => {
     revisionRef.current++; setRevision(revisionRef.current); statusRef.current = "ready"; setStatus("ready"); setBriefing(false);
     sourceRef.current = ""; setSource(""); inputCycle.current = initialTypingInputCycle; setDraft(null); clock.current = null; run.current = null; setRunSnapshot(null);
     phaseRef.current = undefined; resultRef.current = null; setResult(null); setWeakKeys([]); savedRef.current = false; setSaved(false);
     backspaces.current = 0; physicalKeys.current = 0; pendingKey.current = null; setCounts({ backspaces: 0, physicalKeys: 0 }); environmentChanged.current = false;
     displayedElapsed.current = 0; setElapsed(0); setConfirm(false); setMessage(""); cancelTypingFeedback();
     setPrintItems(null);
-  }
+  }, [setPrintItems]);
 
   const finish = useCallback((now: number, reason: "submitted" | "expired", generation?: number) => {
     const context = run.current;
@@ -290,13 +319,14 @@ function ExamExperienceSession({ layout, displayFont, onExit, onLayoutChange, pr
       const panel = reference.current;
       const mark = panel?.querySelector<HTMLElement>("[data-current=true]")?.getClientRects()[0];
       if (!panel || !mark) return;
-      const top = panel.getBoundingClientRect().top + panel.clientTop;
-      const bottom = top + panel.clientHeight;
+      const inset = mode === "practice" && panel.clientHeight >= mark.height + 16 ? 8 : 0;
+      const top = panel.getBoundingClientRect().top + panel.clientTop + inset;
+      const bottom = top + panel.clientHeight - 2 * inset;
       if (mark.top < top) panel.scrollTop -= top - mark.top;
       else if (mark.bottom > bottom) panel.scrollTop += mark.bottom - bottom;
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [active, source, plan.autoScroll, segments, fontSize]);
+  }, [active, mode, source, plan.autoScroll, visibleSegments, fontSize]);
 
   function start(now: number) {
     if (statusRef.current !== "ready" || !compatible || !prepared?.target || (mode === "exam" && !prepared.roundTripExact)) return;
@@ -400,8 +430,45 @@ function ExamExperienceSession({ layout, displayFont, onExit, onLayoutChange, pr
       pendingKey.current = { kind: "key", text: event.key };
     }
   }
-  function pause(now: number) { if (!plan.allowPause || !clock.current || statusRef.current !== "running") return; synchronize(now); if (statusRef.current !== "running") return; clock.current = pauseSessionClock(clock.current, now); statusRef.current = "paused"; setStatus("paused"); revisionRef.current++; setRevision(revisionRef.current); pendingKey.current = null; inputCycle.current = initialTypingInputCycle; setDraft(null); cancelTypingFeedback(); }
-  function resume(now: number) { if (!clock.current || statusRef.current !== "paused") return; clock.current = resumeSessionClock(clock.current, now); statusRef.current = "running"; setStatus("running"); window.requestAnimationFrame(() => input.current?.focus()); }
+  // Pausing replaces the input to discard stale composition events. Carry only
+  // a committed range across that remount, never a draft or an earlier stage.
+  const pausedSelection = useRef<{
+    revision: number; start: number; end: number; direction: HTMLTextAreaElement["selectionDirection"];
+  } | null>(null);
+  useLayoutEffect(() => {
+    const saved = pausedSelection.current;
+    if (!saved || status === "paused") return;
+    pausedSelection.current = null;
+    const editor = input.current;
+    if (!editor || status !== "running" || revision !== saved.revision) return;
+    editor.setSelectionRange(saved.start, saved.end, saved.direction);
+    editor.focus();
+  }, [status, revision]);
+
+  function pause(now: number) {
+    if (!plan.allowPause || !clock.current || statusRef.current !== "running") return;
+    synchronize(now);
+    if (statusRef.current !== "running") return;
+    const editor = input.current;
+    const committed = sourceRef.current;
+    const capture = editor && editor.value === committed;
+    pausedSelection.current = {
+      revision: revisionRef.current + 1,
+      start: capture ? editor.selectionStart : committed.length,
+      end: capture ? editor.selectionEnd : committed.length,
+      direction: capture ? editor.selectionDirection : "none",
+    };
+    clock.current = pauseSessionClock(clock.current, now);
+    statusRef.current = "paused"; setStatus("paused");
+    revisionRef.current++; setRevision(revisionRef.current);
+    pendingKey.current = null; inputCycle.current = initialTypingInputCycle;
+    setDraft(null); cancelTypingFeedback();
+  }
+  function resume(now: number) {
+    if (!clock.current || statusRef.current !== "paused") return;
+    clock.current = resumeSessionClock(clock.current, now);
+    statusRef.current = "running"; setStatus("running");
+  }
   const groups = [...new Set(profiles.map(p => p.authority))];
   const changeProfile = (value: string) => { const next = profiles.find(p => p.id === value); if (!next) return; reset(); setProfileId(next.id); onProfileChange(next.id); setPaperId(undefined); setDuration(next.durationSeconds); };
   function previewPapers(selected: readonly ExamPaper[]) {
@@ -471,12 +538,19 @@ function ExamExperienceSession({ layout, displayFont, onExit, onLayoutChange, pr
         <details className="exam-rule-disclosure"><summary>Rule sources and limits</summary><p>{provenance.evidenceStatus} · {provenance.recruitmentCycle}</p><p>{provenance.reviewNote}</p><ul>{profile.rules.map(rule => <li key={rule}>{rule}</li>)}{provenance.unverifiedScopes.map(note => <li key={note}>{note}</li>)}</ul>{provenance.sources.map(s => <p key={s.id}><a href={s.url} target="_blank" rel="noreferrer">{s.label}</a></p>)}</details>
       </aside></div>
     </> : <div className="exam-stage-shell">
-      <header className="exam-stage-header"><div><h1>{runSnapshot?.profile.shortName} · {mode === "practice" ? "Practice" : "Independent rehearsal"}</h1><p>{runSnapshot?.referenceTitle} · {layoutName}{pairedPart && " · " + getDisplayFont(displayFont).name + " requested"} · Session {(pairedPart?.rehearsalId ?? runSnapshot?.id)?.slice(0, 8)}</p></div><div className="exam-stage-clock"><div><small>{status === "armed" ? "Start typing when ready" : status === "paused" ? "Paused" : position.stage.label}</small><strong>{time(status === "armed" ? duration : position.remainingSeconds)}</strong></div><ExamFullscreenButton onStatus={setMessage} /><Button size="sm" variant="outline" onClick={pairedPart?.onBack ?? reset}>Leave run</Button></div></header>
+      <ExamStageHeader
+        title={`${runSnapshot?.profile.shortName ?? ""} · ${mode === "practice" ? "Practice" : "Independent rehearsal"}`}
+        material={runSnapshot?.referenceTitle}
+        layout={pairedPart ? `${layoutName} · ${getDisplayFont(displayFont).name} requested` : layoutName}
+        session={(pairedPart?.rehearsalId ?? runSnapshot?.id)?.slice(0, 8)}
+        clockLabel={status === "armed" ? "Start typing when ready" : status === "paused" ? "Paused" : position.stage.label}
+        clock={time(status === "armed" ? duration : position.remainingSeconds)}
+        onStatus={setMessage} onLeave={pairedPart?.onBack ?? reset} />
       <div className="exam-material-strip">{runSnapshot?.custom ? "Private session reference · Full text excluded from result history" : "Original practice material · No authenticated examination paper loaded"} · Independent browser environment</div>
       {plan.stages.length > 1 && <ol className="exam-stage-route" aria-label="Rehearsal stages">{plan.stages.map(stage => <li key={stage.id} aria-current={position.stage.id === stage.id ? "step" : undefined}>{stage.label} ({time(stage.durationSeconds)})</li>)}</ol>}
       {position.stage.id === "break" ? <section className="exam-break-card"><h2>Hands off the keyboard.</h2><p>The evaluated section begins automatically after this break. Warm-up text has been cleared and will not enter your score.</p><strong>{time(position.remainingSeconds)}</strong></section> : <div className={`exam-stage-panels ${plan.presentation === "printed" ? "paper-reference-only" : ""}`}>
         {plan.presentation === "printed" ? <section className="exam-paper-only-notice" aria-label="Printed reference mode"><EyeOff aria-hidden="true" /><div><h2>Read from your printed sheet.</h2><p>The reference is hidden on screen. Type from the sheet you prepared before starting.</p></div></section>
-          : <ExamStageReference text={expected} repeat={repeatsReference} segments={segments} font={referenceFont} fontSize={fontSize} panel={reference} />}
+          : <ExamStageReference text={expected} repeat={repeatsReference} segments={visibleSegments} font={referenceFont} fontSize={fontSize} panel={reference} />}
         <section className="exam-stage-panel"><header><span>{layout === "english-qwerty" ? "Your typing" : "Layout-key input with Unicode preview"}</span><span>Corrections: {plan.editingPolicy.replaceAll("-", " ")}</span></header><div className={`exam-stage-editor ${layout === "english-qwerty" ? "" : "converted"}`} style={{ "--exam-font-size": `${fontSize}px` } as React.CSSProperties}><textarea ref={input} key={revision} aria-label="Exam typing input" style={layout === "english-qwerty" ? { fontFamily: referenceFont } : undefined} value={draft ?? source} maxLength={WORKSPACE_TEXT_LIMIT} disabled={status === "paused" || !position.stage.inputEnabled} spellCheck={false} autoComplete="off" autoCapitalize="off"
           onKeyDown={keydown} onKeyUp={event => clearPendingKey(event.currentTarget)} onBlur={event => clearPendingKey(event.currentTarget)}
           onChange={event => { const native = event.nativeEvent as InputEvent; updateNativeInput(event.currentTarget, { type: "input", text: event.currentTarget.value, inputType: native.inputType, isComposing: native.isComposing }, native); }}
@@ -486,8 +560,13 @@ function ExamExperienceSession({ layout, displayFont, onExit, onLayoutChange, pr
       {confirm && <section className="exam-confirm" role="group" aria-label="Submit confirmation" onKeyDown={event => { if (event.key === "Escape") { setConfirm(false); input.current?.focus(); } }}><span>Freeze and submit this evaluated attempt?</span><button type="button" ref={cancelButton} onClick={() => { setConfirm(false); input.current?.focus(); }}>Continue typing</button><Button variant="danger" onClick={() => finish(performance.now(), "submitted", revision)}>Confirm submit</Button></section>}
       <footer className="exam-stage-footer">
         <div>
-          {plan.soundMode === "optional" ? soundControls : <small>{plan.highlightMode === "none" ? "Rehearsal: sound and live assistance are off." : "Source-specific word colour feedback; no sound or performance counters."} Leaving the tab does not stop time.</small>}
-          <label>Text size<select aria-label="Exam text size" value={fontSize} onChange={event => setFontSize(Number(event.target.value))}>{[18, 20, 22, 24, 26, 30].map(n => <option key={n} value={n}>{n}px</option>)}</select></label>
+          {plan.soundMode === "optional" ? (
+            <details className="practice-sound">
+              <summary>Sound</summary>
+              <div>{soundControls}</div>
+            </details>
+          ) : <small>{plan.highlightMode === "none" ? "Rehearsal: sound and live assistance are off." : "Source-specific word colour feedback; no sound or performance counters."} Leaving the tab does not stop time.</small>}
+          <ExamTextSize value={fontSize} onChange={setFontSize} />
         </div>
         <div>
           {mode === "practice" && plan.presentation === "printed" && <Button variant="outline" size="sm" onClick={previewSelected}><Printer /> Reference preview</Button>}
@@ -495,6 +574,9 @@ function ExamExperienceSession({ layout, displayFont, onExit, onLayoutChange, pr
           {status === "paused" && <Button variant="outline" size="sm" onClick={() => resume(performance.now())}><Play /> Resume</Button>}
           <Button variant="danger" size="sm" disabled={status === "armed" || !position.stage.scored || !completionReady} onClick={requestSubmit}>{requiresCompletedPassage ? "Submit completed passage" : "Submit"}</Button>
         </div>
+        {mode === "practice" && <span className="sr-only" role="status" aria-atomic="true">
+          {status === "paused" ? "Practice paused" : status === "running" ? "Practice running" : ""}
+        </span>}
         {message && <small role="status">{message}</small>}
       </footer>
     </div>}

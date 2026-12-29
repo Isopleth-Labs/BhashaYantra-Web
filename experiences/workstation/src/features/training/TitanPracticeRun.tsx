@@ -25,12 +25,22 @@ export interface PracticeRunConfig {
 type PracticeAnalysis = ReturnType<typeof analyzePracticeResult>;
 type FrozenResult = NonNullable<PracticeSession["result"]>;
 
+// Touch browsers can defer :active until after release. Mirror contact only.
+// Insertion remains on click so cancelled gestures cannot type.
+function showKeyContact(event: React.PointerEvent<HTMLButtonElement>) {
+  if (event.pointerType === "touch") {
+    event.currentTarget.toggleAttribute("data-touching", event.type === "pointerdown");
+  }
+}
+
 const PracticeKeyboard = memo(function PracticeKeyboard({ layout, shift, onShift, onKey }: {
   readonly layout: ReadyTypingLayoutId; readonly shift: boolean; readonly onShift: () => void; readonly onKey: (key: string) => void;
 }) {
   return <div className="titan-keyboard" aria-label="Layout keys">
     <button type="button" aria-pressed={shift} onClick={onShift}>Shift</button>
     {keyboardForLayout(layout).map((row, index) => <div key={index}>{row.map(key => <button type="button" key={key.key}
+      onPointerDown={showKeyContact} onPointerUp={showKeyContact}
+      onPointerCancel={showKeyContact} onPointerLeave={showKeyContact}
       onMouseDown={event => event.preventDefault()} onClick={() => onKey(shift ? key.shiftKey ?? key.key : key.key)}>{shift ? key.shiftLabel ?? key.label : key.label}</button>)}</div>)}
   </div>;
 });
