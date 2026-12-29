@@ -1244,6 +1244,43 @@ test('only an eligible abandoned reservation with a confirmed empty lookup retri
   }
 });
 
+test('paid checkout recovery and cancellation return the original verification ID without another provider POST', async () => {
+  for (const fields of [{}, { cancelOrderId: orderId }]) {
+    const fixture = checkoutFixture({ ...reservedOrder, fresh: false }, path => {
+      if (path === '/v1/payment_links') return json({ payment_links: [{ ...issuedLink, status: 'paid', amount_paid: issuedLink.amount }] });
+      if (path.endsWith('/reconcile_payment_link')) return json({ ...binding, status: 'paid' });
+      assert.fail('Unexpected request');
+    });
+    const response = await fixture.invoke(fields);
+    assert.equal(response.status, 409);
+    const body = await response.json();
+    assert.deepEqual([body.code, body.orderId, body.checkoutUrl], ['PAYMENT_RECEIVED', orderId, undefined]);
+    assert.deepEqual(fixture.calls.filter(c => c.url.includes('/v1/payment_links')).map(c => c.method ?? 'GET'), ['GET']);
+  }
+});
+
+test('unconfirmed cancellation keeps the order recoverable when the original provider link appears late', async () => {
+  let visible = false;
+  const fixture = checkoutFixture({ ...reservedOrder, fresh: false, retry_create: true }, path => {
+    if (path === '/v1/payment_links') return json({ payment_links: visible ? [issuedLink] : [] });
+    if (path.endsWith('/reconcile_payment_link')) return json(binding);
+    assert.fail('Unexpected request');
+  });
+  const cancel = await fixture.invoke({ cancelOrderId: orderId });
+  assert.equal(cancel.status, 503);
+  const body = await cancel.json();
+  assert.deepEqual([body.code, body.orderId], ['CHECKOUT_UNCONFIRMED', orderId]);
+  assert.equal(fixture.calls.some(c => c.url.endsWith('/reconcile_payment_link')), false);
+  visible = true;
+  const retry = await fixture.invoke();
+  assert.equal(retry.status, 200);
+  const recovered = await retry.json();
+  assert.deepEqual([recovered.orderId, recovered.checkoutUrl], [orderId, issuedLink.short_url]);
+  const calls = fixture.calls.filter(c => c.url.includes('/v1/payment_links'));
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(c => (c.method ?? 'GET') === 'GET' && c.url.endsWith('?reference_id=' + reference)));
+});
+
 test('untrusted, inconsistent or ambiguous provider records cannot be handed out or cancelled', async () => {
   for (const links of [[issuedLink, issuedLink], [{ ...issuedLink, notes: {} }], [{ ...issuedLink, amount: 1 }],
     [{ ...issuedLink, currency: 'USD' }], [{ ...issuedLink, reference_id: 'other' }], null]) {
