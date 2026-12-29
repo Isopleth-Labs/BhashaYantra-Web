@@ -29,6 +29,7 @@ async function pendingCheckout(error: unknown, selected: PlanId): Promise<Pendin
 }
 
 interface PaymentStatusResponse {
+  readonly benefitStatus: "applied" | "review_required" | "credited" | "refunded" | null;
   readonly status: "created" | "link_created" | "paid" | "cancelled" | "expired" | "failed";
   readonly entitlementExpiresAt: string | null;
 }
@@ -103,22 +104,42 @@ export function PricingWorkspace({ onBack }: { readonly onBack: () => void }) {
     try {
       const result = await invokeAuthenticatedFunction<PaymentStatusResponse>("payment-status", { orderId: pendingOrderId });
       if (result.status === "cancelled" || result.status === "expired") {
-        setPending(null);
         setCheckoutUrl(null);
-        setNotice({ kind: "info", text: `Previous checkout ${result.status}. Check any previous charge before retrying.` });
+        setPending(null);
+        const reason = result.status === "cancelled" ? "Checkout cancelled." : "Checkout link expired.";
+        setNotice({ kind: "info", text: reason + " If you were not charged, open a new secure checkout. Otherwise contact support." });
         return;
       }
       if (result.status !== "paid") {
-        if (!silent) setNotice({ kind: "info", text: "Payment confirmation has not arrived yet. Wait a few seconds, then verify again." });
+        if (result.status === "failed") {
+          setNotice({ kind: "error", text: "Payment could not be confirmed. Check your payment status before trying again." });
+        } else if (!silent) {
+          setNotice({ kind: "info", text: "Waiting for payment confirmation. Verify again in a few seconds." });
+        }
         return;
       }
-      const refreshed = await supabase?.auth.refreshSession();
-      if (refreshed?.error) throw refreshed.error;
-      setNotice({ kind: "success", text: "Payment confirmed by the server. Refresh account status to check the licence." });
-      setPending(null);
       setCheckoutUrl(null);
-    } catch (error) {
-      setNotice({ kind: "error", text: readableCheckoutError(error) });
+      if (result.benefitStatus === "credited" || result.benefitStatus === "refunded") {
+        setNotice({ kind: "info", text: result.benefitStatus === "credited" ? "Payment credited. Contact support for credit details." : "Payment refunded. Contact support if you need help." });
+        setPending(null);
+        return;
+      }
+      if (result.benefitStatus !== "applied" || !result.entitlementExpiresAt || !Number.isFinite(Date.parse(result.entitlementExpiresAt))) {
+        setNotice({ kind: "info", text: result.benefitStatus === "review_required"
+          ? "Payment received. Your plan benefit is under review. Please do not pay again."
+          : "Payment received. Plan activation is not yet confirmed. Verify again before making another payment." });
+        return;
+      }
+      setPending(null);
+      setNotice({ kind: "success", text: "Payment received. Your plan has been activated." });
+      try {
+        const refreshed = await supabase?.auth.refreshSession();
+        if (refreshed?.error) throw refreshed.error;
+      } catch {
+        setNotice({ kind: "info", text: "Your plan has been activated. Sign in again to refresh your account." });
+      }
+    } catch {
+      setNotice({ kind: "error", text: "Unable to check payment status. Verify again before making another payment." });
     } finally {
       setBusy(null);
     }
