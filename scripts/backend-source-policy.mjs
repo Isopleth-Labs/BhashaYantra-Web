@@ -40,6 +40,7 @@ export const backendSourcePaths = Object.freeze([
   'supabase/migrations/20261224211500_protect_paid_renewals.sql',
   'supabase/migrations/20261228183000_protect_permanent_entitlements.sql',
   'supabase/migrations/20261228185500_payment_link_recovery.sql',
+  'supabase/migrations/20261229170000_checkout_switch_recovery.sql',
   'supabase/migrations/meta/20260803092709_snapshot.json',
   'supabase/migrations/meta/_journal.json',
   'supabase/templates/confirmation.html',
@@ -60,6 +61,7 @@ export const webSourcePaths = Object.freeze([
   'supabase/migrations/20261224211500_protect_paid_renewals.sql',
   'supabase/migrations/20261228183000_protect_permanent_entitlements.sql',
   'supabase/migrations/20261228185500_payment_link_recovery.sql',
+  'supabase/migrations/20261229170000_checkout_switch_recovery.sql',
   'supabase/tests/fresh-authorization.test.sql',
   'supabase/tests/email-health.test.sql',
 ]);

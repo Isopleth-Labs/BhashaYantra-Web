@@ -15,7 +15,8 @@
     "Aegis local source review updated bounded request reading, CORS cache variance and OTP cache validation. Hosted source was not changed.",
     "V2 beta preparation added a server-configured single HTTPS origin and moved registration and translation input validation ahead of account-service calls.",
     "A separate forward migration protects permanent Pro and Institution users and retains paid terms requiring manual resolution.",
-    "Payment recovery adds a forward migration and updates checkout, status and webhook handlers. Activation is a separate prerequisite. No hosted changes."
+    "Payment recovery adds a forward migration and updates checkout, status and webhook handlers. Activation is a separate prerequisite. No hosted changes.",
+    "Forward reservation migration scopes pending-plan recovery to the authenticated owner and preserves the prior settlement migration."
   ],
   "files": [
     {
@@ -66,7 +67,7 @@
     {
       "path": "supabase/functions/create-payment-link/index.ts",
       "sourceSha256": "2ebad6d5fde1572def4c4d4618994e6567dac6c9712d69f4275a39e5ba485548",
-      "importedSha256": "dc7e68fa1f7b6c747c7d063cd1b1c78dfb4d5e3451630f61bf5ce7e0e214c64d"
+      "importedSha256": "ee1ee0c0f71c2c7bf298f9aaf7fb49307f1346dd0576d8e9a60cec644d75c4d5"
     },
     {
       "path": "supabase/functions/email-health/index.ts",
@@ -222,6 +223,11 @@
       "path": "supabase/migrations/20261228185500_payment_link_recovery.sql",
       "sourceSha256": null,
       "importedSha256": "5e472ebc09bd1d4dfe91b0f1b65bab5823592b337d30b3c31e3a884a9aa9cdc3"
+    },
+    {
+      "path": "supabase/migrations/20261229170000_checkout_switch_recovery.sql",
+      "sourceSha256": null,
+      "importedSha256": "704ad8ce18bcbcbcba61a991d6a0144fc0557fc33a642984dce8344349089570"
     },
     {
       "path": "supabase/migrations/meta/20260803092709_snapshot.json",

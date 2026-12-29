@@ -1148,7 +1148,7 @@ test('billing rejects a mismatched Auth identity before accessing privileged ord
 
 const reference = 'by_' + orderId.replaceAll('-', '');
 const reservedOrder = {
-  id: orderId, plan_code: 'exam-30', currency: 'INR', amount_paise: 14900,
+  id: orderId, user_id: userId, plan_code: 'exam-30', currency: 'INR', amount_paise: 14900,
   status: 'created', provider_reference: reference, provider_link_id: null, fresh: true,
 };
 const issuedLink = {
@@ -1254,8 +1254,98 @@ test('untrusted, inconsistent or ambiguous provider records cannot be handed out
   }
 });
 
+test('plan switch discloses only the owner’s pending order and never creates a replacement on conflict', async () => {
+  const conflict = { ...reservedOrder, error: 'PENDING_CHECKOUT', duration_days: 30, fresh: false };
+  for (const change of [{}, { user_id: orderId }, { amount_paise: 1 }, { currency: 'USD' },
+    { duration_days: 90 }, { plan_code: 'institution' }, { id: 'invalid' }]) {
+    const fixture = checkoutFixture({ ...conflict, ...change }, () => assert.fail());
+    const response = await fixture.invoke({ planCode: 'exam-90' });
+    assert.equal(response.status, 409);
+    const body = await response.json();
+    assert.deepEqual(body.pendingOrder, Object.keys(change).length ? undefined : { orderId, planCode: 'exam-30' });
+    assert.equal(body.code, Object.keys(change).length ? 'CHECKOUT_CONFLICT' : 'PENDING_CHECKOUT');
+    assert.equal(body.user_id, undefined);
+    assert.equal(body.provider_reference, undefined);
+    assert.equal(fixture.calls.length, 3);
+  }
+});
+
+test('cancellation retries return the recorded result without provider traffic only for the matching order', async () => {
+  const saved = { ...reservedOrder, status: 'cancelled', fresh: false, provider_link_id: issuedLink.id };
+  for (const change of [{}, { user_id: orderId }, { id: userId }, { amount_paise: 1 },
+    { currency: 'USD' }, { plan_code: 'exam-90' }, { provider_reference: 'wrong' }, { status: 'paid' }]) {
+    const fixture = checkoutFixture({ ...saved, ...change }, () => assert.fail());
+    const response = await fixture.invoke({ cancelOrderId: orderId });
+    if (Object.keys(change).length) assert.notEqual(response.status, 200);
+    else {
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { orderId, status: 'cancelled' });
+    }
+    assert.equal(fixture.calls.length, 3);
+  }
+  const ordinary = checkoutFixture(saved, () => assert.fail());
+  assert.equal((await ordinary.invoke()).status, 409);
+});
+
+test('plan switch waits for recorded cancellation before a new checkout and tolerates a lost reply', async () => {
+  const nextId = '33333333-3333-4333-8333-333333333333';
+  const replacement = { ...reservedOrder, id: nextId, plan_code: 'exam-90', amount_paise: 34900,
+    provider_reference: 'by_' + nextId.replaceAll('-', '') };
+  let recorded = false;
+  let cancelled = false;
+  let creates = 0;
+  let cancels = 0;
+  const app = runtime({ network: call => {
+    if (call.url === serviceUrl + '/auth/v1/user') return json({ id: userId, email });
+    if (call.url === cacheUrl) return json({ result: [1, 1, 60] });
+    if (call.url.endsWith('/rpc/reserve_payment_order')) {
+      const args = JSON.parse(call.body);
+      assert.equal(args.p_user, userId);
+      if (args.p_cancel) {
+        assert.deepEqual([args.p_cancel, args.p_plan, args.p_amount], [orderId, 'exam-30', 14900]);
+        return json({ ...reservedOrder, fresh: false, status: recorded ? 'cancelled' : 'link_created' });
+      }
+      assert.deepEqual([args.p_plan, args.p_amount, args.p_days], ['exam-90', 34900, 90]);
+      return json(recorded ? replacement : { ...reservedOrder, error: 'PENDING_CHECKOUT', duration_days: 30 });
+    }
+    if (call.url.endsWith('?reference_id=' + reference)) {
+      return json({ payment_links: [{ ...issuedLink, status: cancelled ? 'cancelled' : 'created' }] });
+    }
+    if (call.url.endsWith('/plink_Synthetic/cancel')) {
+      cancels++;
+      cancelled = true;
+      return json({});
+    }
+    if (call.url.endsWith('/rpc/reconcile_payment_link')) {
+      const args = JSON.parse(call.body);
+      if (args.p_status === 'cancelled') {
+        assert.ok(cancelled);
+        recorded = true;
+        return json({ ...binding, status: 'cancelled' });
+      }
+      return json({ id: nextId, link: 'plink_Replacement', status: 'link_created' });
+    }
+    assert.equal(call.url, 'https://api.razorpay.com/v1/payment_links/');
+    assert.ok(recorded);
+    creates++;
+    const payload = JSON.parse(call.body);
+    return json({ ...issuedLink, ...payload, id: 'plink_Replacement' });
+  } });
+  const request = body => app.invoke('create-payment-link', body, { authorization: 'Bearer ' + token() });
+  const selected = { planCode: 'exam-90' };
+  const conflict = await request(selected);
+  assert.equal(conflict.status, 409);
+  const { pendingOrder } = await conflict.json();
+  const cancel = { planCode: pendingOrder.planCode, cancelOrderId: pendingOrder.orderId };
+  assert.equal((await request(cancel)).status, 200); // discard first response body
+  assert.deepEqual(await (await request(cancel)).json(), { orderId, status: 'cancelled' });
+  assert.deepEqual([cancels, creates], [1, 0]);
+  assert.equal((await (await request(selected)).json()).orderId, nextId);
+  assert.deepEqual([cancels, creates], [1, 1]);
+});
+
 test('cancellation is confirmed from provider state, even after transport loss', async () => {
-  for (const status of ['created', 'cancelled', 'paid']) {
+  for (const status of ['created', 'cancelled', 'expired', 'paid']) {
     let attempts = 0;
     const fixture = checkoutFixture({ ...reservedOrder, fresh: false }, path => {
       if (path.endsWith('/cancel')) { attempts++; throw new Error('timeout'); }
@@ -1265,8 +1355,10 @@ test('cancellation is confirmed from provider state, even after transport loss',
     });
     const result = await fixture.invoke({ cancelOrderId: orderId });
     assert.equal(attempts, 1);
-    assert.equal(result.status, { created: 503, cancelled: 200, paid: 409 }[status]);
-    assert.equal((await result.json()).checkoutUrl, undefined);
+    assert.equal(result.status, { created: 503, cancelled: 200, expired: 200, paid: 409 }[status]);
+    const body = await result.json();
+    assert.equal(body.checkoutUrl, undefined);
+    if (result.status === 200) assert.deepEqual(body, { orderId, status });
   }
 });
 

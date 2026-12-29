@@ -72,17 +72,33 @@ Deno.serve(async (request) => {
     if (reservation?.error === "ALREADY_PERMANENT_PRO" || reservation?.error === "ALREADY_PERMANENT_INSTITUTION") {
       return jsonResponse(request, { error: "Permanent access is already active", code: reservation.error }, 409);
     }
+    const pendingPlan: unknown = reservation?.plan_code;
+    if (reservation?.error === "PENDING_CHECKOUT" && !cancel && !key && reservation.user_id === subject &&
+        typeof reservation.id === "string" && uuid.test(reservation.id) &&
+        isPurchasePlanId(pendingPlan) && pendingPlan !== planId) {
+      const pending = PURCHASE_PLANS[pendingPlan];
+      if (reservation.amount_paise === pending.amountPaise && reservation.duration_days === pending.durationDays &&
+          reservation.currency === "INR") {
+        return jsonResponse(request, { error: "Another checkout is pending", code: "PENDING_CHECKOUT",
+          pendingOrder: { orderId: reservation.id, planCode: pendingPlan } }, 409);
+      }
+    }
     if (reservation?.error || reservation?.plan_code !== planId ||
-        ["paid", "expired", "cancelled"].includes(reservation.status)) {
+        (cancel && (reservation.user_id !== subject || cancel !== reservation.id)) ||
+        reservation.status === "paid" || (!cancel && ["cancelled", "expired"].includes(reservation.status))) {
       return jsonResponse(request, { error: "Checkout unavailable", code: "CHECKOUT_CONFLICT" }, 409);
     }
     if (typeof reservation.id !== "string" || !uuid.test(reservation.id) ||
-        (cancel && cancel !== reservation.id) || reservation.amount_paise !== plan.amountPaise ||
+        reservation.amount_paise !== plan.amountPaise ||
         reservation.currency !== "INR") throw new Error("Invalid order");
     orderId = reservation.id;
     const reference = "by_" + orderId.replaceAll("-", "");
     if (reservation.provider_reference !== null && reservation.provider_reference !== reference) {
       throw new Error("Invalid reference");
+    }
+    // The owner-scoped reservation is authoritative if the previous reply was lost.
+    if (cancel && (reservation.status === "cancelled" || reservation.status === "expired")) {
+      return jsonResponse(request, { orderId, status: reservation.status });
     }
 
     const providerHeaders = {
@@ -161,7 +177,9 @@ Deno.serve(async (request) => {
       if (row?.id !== orderId || row.provider_reference !== reference || row.provider_link_id !== link.id ||
           row.status !== expected || row.checkout_url !== url) throw new Error("Unconfirmed binding");
     }
-    if (cancel && link.status === "cancelled") return jsonResponse(request, { orderId, status: link.status });
+    if (cancel && (link.status === "cancelled" || link.status === "expired")) {
+      return jsonResponse(request, { orderId, status: link.status });
+    }
     if (link.status !== "created") return jsonResponse(request, { error: "Checkout closed", orderId, status: link.status }, 409);
     return jsonResponse(request, { orderId, checkoutUrl: url, status: "link_created",
       expiresAt: new Date(link.expire_by * 1000).toISOString() });

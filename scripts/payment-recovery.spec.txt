@@ -87,6 +87,34 @@ step check_outstanding {
 step check_tier {
   select plan_tier='institution' from public.profiles where user_id='ba130000-0000-4000-8000-000000000002';
 }
+step plan_conflict {
+  select public.reserve_payment_order('ba130000-0000-4000-8000-000000000002','exam-90',34900,90,null,null)
+    = jsonb_build_object('error','PENDING_CHECKOUT','user_id',user_id,'id',id,'plan_code','exam-30',
+                         'amount_paise',14900,'currency','INR','duration_days',30) as pending
+    from public.payment_orders where user_id='ba130000-0000-4000-8000-000000000002';
+}
+step deny_foreign_cancel {
+  select public.reserve_payment_order('ba130000-0000-4000-8000-000000000001','exam-30',14900,30,null,id)
+    ->>'error'='ORDER_NOT_FOUND' as isolated from public.payment_orders;
+}
+step deny_changed_plan {
+  select public.reserve_payment_order(user_id,'exam-90',34900,90,null,id)
+    ->>'error'='CHECKOUT_CONFLICT' as wrong_plan from public.payment_orders;
+}
+step confirm_cancel {
+  select public.reconcile_payment_link(provider_reference,'plink_Fixture','cancelled',14900,'INR',0,
+    jsonb_build_object('order_id',id,'user_id',user_id,'plan_code',plan_code),null,null,null)
+    ->>'status'='cancelled' as confirmed from public.payment_orders;
+}
+step retry_cancel {
+  select public.reserve_payment_order(user_id,'exam-30',14900,30,null,id)
+    ->>'status'='cancelled' as recorded from public.payment_orders;
+}
+step check_switch {
+  select count(*)=2 and count(*) filter(where plan_code='exam-30' and status='cancelled')=1
+    and count(*) filter(where plan_code='exam-90' and status='created' and amount_paise=34900)=1
+    as switched from public.payment_orders;
+}
 step begin_tx { begin; }
 step reserve { select public.fixture_reserve()->>'fresh'='true' as first_request; }
 step wrong_amount { select public.fixture_process('fixtureOne','first',100)->>'error'='ORDER_MISMATCH' as rejected; }
@@ -110,6 +138,10 @@ step check_grant {
 }
 
 session two
+step replace_order {
+  select public.reserve_payment_order('ba130000-0000-4000-8000-000000000002','exam-90',34900,90,null,null)
+    ->>'fresh'='true' as replaced;
+}
 step retry_order { select public.fixture_reserve()->>'fresh'='false' as reused; }
 step retry_event { select public.fixture_process('fixtureOne','first')->>'duplicate'='true' as duplicate; }
 step recover { select public.fixture_process('fixtureOne','first')->>'status'='paid' as recovered; }
@@ -122,3 +154,4 @@ permutation reserve begin_tx settle other_event release check_grant
 permutation orphan verify_orphan wrong_owner begin_tx legacy_paid other_event release check_grant
 permutation reserve late_pro begin_tx settle other_event release check_outstanding
 permutation reserve late_institution begin_tx settle other_event release check_outstanding check_tier
+permutation reserve plan_conflict deny_foreign_cancel deny_changed_plan begin_tx confirm_cancel retry_cancel replace_order release check_switch

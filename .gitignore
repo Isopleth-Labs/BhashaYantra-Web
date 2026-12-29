@@ -111,6 +111,7 @@ yarn-error.log*
 !/backend/supabase/migrations/20261224211500_protect_paid_renewals.sql
 !/backend/supabase/migrations/20261228183000_protect_permanent_entitlements.sql
 !/backend/supabase/migrations/20261228185500_payment_link_recovery.sql
+!/backend/supabase/migrations/20261229170000_checkout_switch_recovery.sql
 !/backend/supabase/tests/rls.test.sql
 !/backend/supabase/tests/fresh-authorization.test.sql
 !/backend/supabase/tests/email-health.test.sql

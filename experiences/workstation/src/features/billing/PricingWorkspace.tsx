@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { FunctionsHttpError } from "@supabase/supabase-js";
 import { ArrowLeft, Building2, Check, CreditCard, ExternalLink, Laptop, LoaderCircle, LockKeyhole, ShieldCheck, Sparkles, UserRound, Zap } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,21 @@ interface CheckoutResponse {
   readonly expiresAt: string;
 }
 
+interface PendingCheckout {
+  readonly orderId: string;
+  readonly planCode: Exclude<PlanId, "institution">;
+}
+
+async function pendingCheckout(error: unknown, selected: PlanId): Promise<PendingCheckout | null> {
+  if (!(error instanceof FunctionsHttpError) || !(error.context instanceof Response) || error.context.status !== 409) return null;
+  const result = await error.context.json().catch(() => null);
+  const order = result?.pendingOrder;
+  if (result?.code !== "PENDING_CHECKOUT" || typeof order?.orderId !== "string" ||
+      !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(order.orderId) ||
+      !DEVELOPMENT_PLAN_CATALOG.some(plan => plan.id === order.planCode && plan.id !== "institution" && plan.id !== selected)) return null;
+  return { orderId: order.orderId, planCode: order.planCode };
+}
+
 interface PaymentStatusResponse {
   readonly status: "created" | "link_created" | "paid" | "cancelled" | "expired" | "failed";
   readonly entitlementExpiresAt: string | null;
@@ -23,32 +39,59 @@ function readableCheckoutError(error: unknown) {
   const message = error instanceof Error ? error.message : "";
   if (/sign in/i.test(message)) return "Please sign in before purchasing a plan.";
   if (/rate|429/i.test(message)) return "Too many checkout attempts. Please wait and try again.";
-  if (/provider|razorpay|configured|503/i.test(message)) return "Razorpay merchant setup is not complete yet. No payment was collected.";
-  return "Secure checkout is temporarily unavailable. No payment was collected.";
+  return "Checkout could not be confirmed. If you already paid, verify the payment before trying again.";
 }
 
 export function PricingWorkspace({ onBack }: { readonly onBack: () => void }) {
   const [selectedPlan, setSelectedPlan] = useState<PlanId>("exam-90");
-  const [pendingOrderId, setPendingOrderId] = useState<string | null>(null);
+  const [pending, setPending] = useState<PendingCheckout | null>(null);
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"checkout" | "verify" | null>(null);
+  const [busy, setBusy] = useState<"checkout" | "verify" | "cancel" | null>(null);
   const [notice, setNotice] = useState<{ readonly kind: "info" | "success" | "error"; readonly text: string } | null>(null);
   const selected = DEVELOPMENT_PLAN_CATALOG.find((plan) => plan.id === selectedPlan) ?? DEVELOPMENT_PLAN_CATALOG[1];
   const isInstitution = selected.id === "institution";
+  const conflict = pending && !isInstitution && selected.id !== pending.planCode ? pending : null;
+  const pendingOrderId = pending?.planCode === selected.id ? pending.orderId : null;
+  const previousName = DEVELOPMENT_PLAN_CATALOG.find(plan => plan.id === conflict?.planCode)?.name;
 
   async function openCheckout() {
-    if (isInstitution || busy || !isSupabaseConfigured) return;
+    if (selected.id === "institution" || busy || conflict || !isSupabaseConfigured) return;
     setBusy("checkout");
     setNotice(null);
     try {
       const result = await invokeAuthenticatedFunction<CheckoutResponse>("create-payment-link", { planCode: selected.id });
       if (!result.orderId || !RAZORPAY_CHECKOUT.test(result.checkoutUrl)) throw new Error("Invalid checkout response.");
-      setPendingOrderId(result.orderId);
+      setPending({ orderId: result.orderId, planCode: selected.id });
       setCheckoutUrl(result.checkoutUrl);
       window.open(result.checkoutUrl, "_blank", "noopener,noreferrer");
       setNotice({ kind: "info", text: "Continue through the secure checkout link below. After payment, return here to check the server confirmation." });
     } catch (error) {
-      setNotice({ kind: "error", text: readableCheckoutError(error) });
+      const previous = await pendingCheckout(error, selected.id);
+      if (previous) {
+        setCheckoutUrl(null);
+        setPending(previous);
+      } else {
+        setNotice({ kind: "error", text: readableCheckoutError(error) });
+      }
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function cancelPreviousCheckout() {
+    if (!conflict || busy) return;
+    setBusy("cancel");
+    try {
+      const result = await invokeAuthenticatedFunction<{ orderId: string; status: string }>("create-payment-link", {
+        planCode: conflict.planCode, cancelOrderId: conflict.orderId,
+      });
+      if (result.orderId !== conflict.orderId || (result.status !== "cancelled" && result.status !== "expired")) {
+        throw new Error("Unconfirmed cancellation");
+      }
+      setPending(null);
+      setNotice({ kind: "info", text: `Previous checkout ${result.status}. You can now open checkout for the selected plan.` });
+    } catch {
+      setNotice({ kind: "error", text: "Cancellation could not be confirmed. Check the original payment before retrying. No new checkout was opened." });
     } finally {
       setBusy(null);
     }
@@ -59,6 +102,12 @@ export function PricingWorkspace({ onBack }: { readonly onBack: () => void }) {
     setBusy("verify");
     try {
       const result = await invokeAuthenticatedFunction<PaymentStatusResponse>("payment-status", { orderId: pendingOrderId });
+      if (result.status === "cancelled" || result.status === "expired") {
+        setPending(null);
+        setCheckoutUrl(null);
+        setNotice({ kind: "info", text: `Previous checkout ${result.status}. Check any previous charge before retrying.` });
+        return;
+      }
       if (result.status !== "paid") {
         if (!silent) setNotice({ kind: "info", text: "Payment confirmation has not arrived yet. Wait a few seconds, then verify again." });
         return;
@@ -66,7 +115,7 @@ export function PricingWorkspace({ onBack }: { readonly onBack: () => void }) {
       const refreshed = await supabase?.auth.refreshSession();
       if (refreshed?.error) throw refreshed.error;
       setNotice({ kind: "success", text: "Payment confirmed by the server. Refresh account status to check the licence." });
-      setPendingOrderId(null);
+      setPending(null);
       setCheckoutUrl(null);
     } catch (error) {
       setNotice({ kind: "error", text: readableCheckoutError(error) });
@@ -98,7 +147,7 @@ export function PricingWorkspace({ onBack }: { readonly onBack: () => void }) {
       <div className="pricing-content">
         <div className="pricing-plans" role="radiogroup" aria-label="BhashaYantra plans">
           {DEVELOPMENT_PLAN_CATALOG.map((plan) => (
-            <button type="button" role="radio" aria-checked={selectedPlan === plan.id} key={plan.id} className={selectedPlan === plan.id ? "pricing-plan selected" : "pricing-plan"} onClick={() => { setSelectedPlan(plan.id); setPendingOrderId(null); setCheckoutUrl(null); setNotice(null); }}>
+            <button type="button" role="radio" aria-checked={selectedPlan === plan.id} key={plan.id} disabled={busy !== null} className={selectedPlan === plan.id ? "pricing-plan selected" : "pricing-plan"} onClick={() => { if (selectedPlan === plan.id) return; setSelectedPlan(plan.id); setCheckoutUrl(null); setNotice(null); }}>
               <span className="plan-radio"><i>{selectedPlan === plan.id && <Check />}</i>{plan.badge && <b>{plan.badge}</b>}</span>
               <span className="plan-name">{plan.id === "institution" ? <Building2 /> : <Sparkles />}<strong>{plan.name}</strong></span>
               <span className="plan-price"><strong>{plan.priceLabel}</strong><small>{plan.cadence}</small></span>
@@ -114,13 +163,14 @@ export function PricingWorkspace({ onBack }: { readonly onBack: () => void }) {
           <dl><div><dt>Plan</dt><dd>{selected.name}</dd></div><div><dt>Billing</dt><dd>{selected.cadence}</dd></div><div><dt>Devices</dt><dd>{selected.devicePolicy}</dd></div><div><dt>Account</dt><dd>{selected.accountPolicy}</dd></div><div><dt>Total</dt><dd>{selected.priceLabel}</dd></div></dl>
           <div className="checkout-divider" />
           <div className="checkout-note"><LockKeyhole /><span><strong>{isInstitution ? "Managed institute purchase" : "Payment stays outside the app"}</strong><small>{isInstitution ? "Institute seats require a verified quotation and administrator onboarding." : BILLING_RELEASE_STATUS.message}</small></span></div>
+          {conflict && !notice && <div className="checkout-payment-notice info" role="status">Your {previousName} checkout is pending. Cancel it before switching to {selected.name}. If you already paid, select the original plan to verify payment.</div>}
           {notice && <div className={`checkout-payment-notice ${notice.kind}`} role="status">{notice.text}</div>}
           {!isSupabaseConfigured && <p role="status">Online checkout is unavailable in this local browser workstation. No payment or licence activation is performed.</p>}
           {checkoutUrl && <a href={checkoutUrl} target="_blank" rel="noopener noreferrer">Continue to secure checkout</a>}
           <div className="checkout-payment-actions">
-            <Button size="lg" disabled={isInstitution || !isSupabaseConfigured || !BILLING_RELEASE_STATUS.purchasable || busy !== null} onClick={openCheckout}>
-              {busy === "checkout" ? <LoaderCircle className="checkout-spinner" /> : <ExternalLink />}
-              {isInstitution ? "Contact sales" : !isSupabaseConfigured ? "Checkout unavailable" : "Open secure checkout"}
+            <Button size="lg" disabled={isInstitution || !isSupabaseConfigured || !BILLING_RELEASE_STATUS.purchasable || busy !== null} onClick={conflict ? cancelPreviousCheckout : openCheckout}>
+              {busy === "checkout" || busy === "cancel" ? <LoaderCircle className="checkout-spinner" /> : <ExternalLink />}
+              {conflict ? "Cancel previous checkout" : isInstitution ? "Contact sales" : !isSupabaseConfigured ? "Checkout unavailable" : "Open secure checkout"}
             </Button>
             {pendingOrderId && <Button size="lg" variant="outline" disabled={busy !== null} onClick={() => void verifyPayment(false)}>{busy === "verify" && <LoaderCircle className="checkout-spinner" />}Verify payment</Button>}
           </div>
