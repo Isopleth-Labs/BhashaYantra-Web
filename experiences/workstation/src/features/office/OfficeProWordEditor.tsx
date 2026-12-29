@@ -3,7 +3,7 @@ import { Bold, Italic, Underline, Strikethrough, Undo2, Redo2, List, ListOrdered
 import { baseKeymap, chainCommands } from "prosemirror-commands";
 import { history, redo, undo } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
-import { DOMSerializer, type Node as ProseMirrorNode } from "prosemirror-model";
+import { DOMSerializer, Mark, type Node as ProseMirrorNode } from "prosemirror-model";
 import { EditorState, Plugin, TextSelection, type Command } from "prosemirror-state";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import {
@@ -24,6 +24,17 @@ import {
 import { getDisplayFont, type UnicodeDisplayFontId } from "@/domain/typing/typing-profiles";
 
 import "./office-pro-word.css";
+
+// The view owns the live selection. React only needs a new toolbar snapshot
+// when the insertion marks or block change. Always publish structural edits,
+// range selections and nested list/table navigation.
+function sameToolbarAtCaret(previous: EditorState, next: EditorState) {
+  const a = previous.selection;
+  const b = next.selection;
+  return previous.doc === next.doc && a instanceof TextSelection && b instanceof TextSelection
+    && a.empty && b.empty && a.$from.depth === 1 && a.$from.sameParent(b.$from)
+    && Mark.sameSet(previous.storedMarks ?? a.$from.marks(), next.storedMarks ?? b.$from.marks());
+}
 
 const EMPTY_DOCUMENT = createWordDocument();
 const EDITOR_TABS = ["Text", "Paragraph", "Insert", "Page"] as const;
@@ -178,7 +189,7 @@ export function OfficeProWordEditor({
         const previous = view.state;
         const next = previous.apply(tr);
         view.updateState(next);
-        setState(next);
+        if (!sameToolbarAtCaret(previous, next)) setState(next);
         if (next.doc !== previous.doc) {
           // ProseMirror nodes are immutable. Capture this accepted revision so
           // export or assessment can serialize it without reading the live view.

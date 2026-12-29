@@ -1,4 +1,4 @@
-import { alignText } from "@/domain/training/text-alignment";
+import { alignAttempt } from "@/domain/training/text-alignment";
 
 export type MockExamStatus = "ready" | "running" | "paused" | "submitted" | "expired";
 export type PassageHighlightMode = "word" | "error-word" | "letter" | "none";
@@ -140,20 +140,35 @@ export function getHighlightSegments(
 ): readonly HighlightSegment[] {
   if (mode === "none") return [{ text: expectedText, state: "pending", current: false }];
 
-  const expected = Array.from(expectedText);
-  const alignment = alignText(expectedText, actualText);
+  return highlightAttempt(expectedText, mode, alignAttempt(expectedText, actualText), false);
+}
+
+function highlightAttempt(
+  expectedText: string,
+  mode: PassageHighlightMode,
+  { expected, operations, progressIndex }: ReturnType<typeof alignAttempt>,
+  compact: boolean,
+): readonly HighlightSegment[] {
   const states = Array<HighlightSegmentState>(expected.length).fill("pending");
-  for (const operation of alignment) {
+  for (const operation of operations) {
     if (operation.expectedIndex === undefined || operation.expectedIndex >= expected.length) continue;
-    if (operation.kind === "correct") states[operation.expectedIndex] = "correct";
-    else if (operation.kind === "substitution" || (operation.kind === "missing" && operation.actualIndex !== undefined)) states[operation.expectedIndex] = "error";
-    else if (operation.kind === "extra") states[operation.expectedIndex] = "error";
+    states[operation.expectedIndex] = operation.kind === "correct" ? "correct" : "error";
   }
-  const progressIndex = alignment.find(
-    (operation) => operation.expectedIndex !== undefined && operation.kind === "missing" && operation.actualIndex === undefined,
-  )?.expectedIndex ?? expected.length;
 
   if (mode === "letter") {
+    if (compact) {
+      // Keep the current marker isolated and emit the untouched suffix as one span.
+      const spans: HighlightSegment[] = [];
+      if (progressIndex < expected.length) states[progressIndex] = "current";
+      for (let start = 0; start < expected.length;) {
+        const state = states[start];
+        let end = start + 1;
+        while (end < expected.length && states[end] === state) end++;
+        spans.push({ text: expected.slice(start, end).join(""), state, current: state === "current" });
+        start = end;
+      }
+      return spans;
+    }
     return expected.map((text, index) => {
       const current = index === progressIndex;
       const state: HighlightSegmentState = current ? "current" : states[index];
@@ -189,6 +204,29 @@ export function isCompleteCodePointPrefix(expected: string, actual: string) {
 
 /** Display-only grouping keeps the current marker and all original text intact. */
 export function getCompactHighlightSegments(expected: string, actual: string, mode: PassageHighlightMode): readonly HighlightSegment[] {
+  return compactHighlights(expected, actual, mode);
+}
+
+/** Project both live counters and spans from the same edit decisions. Final scoring stays separate. */
+export function getLivePracticeFeedback(expected: string, actual: string, mode: PassageHighlightMode) {
+  if (isCompleteCodePointPrefix(expected, actual)) {
+    return {
+      stats: { correctCharacters: Array.from(actual).length, substitutedCharacters: 0, extraCharacters: 0 },
+      segments: compactHighlights(expected, actual, mode),
+    };
+  }
+  const attempt = alignAttempt(expected, actual);
+  const stats = { correctCharacters: 0, substitutedCharacters: 0, extraCharacters: 0 };
+  for (const op of attempt.operations) {
+    if (op.kind === "correct") stats.correctCharacters++;
+    else if (op.kind === "substitution") stats.substitutedCharacters++;
+    else if (op.kind === "extra") stats.extraCharacters++;
+  }
+  return { stats, segments: compactHighlights(expected, actual, mode, attempt) };
+}
+
+function compactHighlights(expected: string, actual: string, mode: PassageHighlightMode, attempt?: ReturnType<typeof alignAttempt>): readonly HighlightSegment[] {
+  if (mode === "none") return [{ text: expected, state: "pending", current: false }];
   if (mode === "letter" && isCompleteCodePointPrefix(expected, actual)) {
     const current = String.fromCodePoint(expected.codePointAt(actual.length) ?? 0);
     if (actual.length === expected.length) return [{ text: expected, state: "correct", current: false }];
@@ -198,8 +236,10 @@ export function getCompactHighlightSegments(expected: string, actual: string, mo
       { text: expected.slice(actual.length + current.length), state: "pending", current: false },
     ];
   }
+  const segments = highlightAttempt(expected, mode, attempt ?? alignAttempt(expected, actual), true);
+  if (mode === "letter") return segments;
   const compact: HighlightSegment[] = [];
-  for (const segment of getHighlightSegments(expected, actual, mode)) {
+  for (const segment of segments) {
     const prior = compact.at(-1);
     if (prior && prior.state === segment.state && !prior.current && !segment.current) {
       compact[compact.length - 1] = { ...prior, text: prior.text + segment.text };

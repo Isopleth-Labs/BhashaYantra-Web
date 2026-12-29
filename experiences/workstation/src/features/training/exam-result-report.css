@@ -140,6 +140,31 @@
   .exam-result-report .exam-report-footer-grid { padding-inline: 18px; }
   .exam-report-preview-dialog > header { flex-wrap: wrap; padding: 14px; }
 }
+@media screen {
+  .exam-result-report .exam-report-primary-score {
+    background: var(--primary-soft);
+    border-radius: 10px;
+    padding: 16px;
+    margin-inline-end: 12px;
+  }
+  .exam-result-report .exam-report-summary-score { align-self: center; }
+  .exam-result-report .exam-report-metric strong { overflow-wrap: anywhere; }
+  .exam-result-report :is(button, summary):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+}
+@media screen and (max-width: 680px) {
+  .exam-result-report .exam-report-primary-score { margin-inline-end: 0; }
+  .exam-result-report .exam-report-actions .app-button {
+    height: auto;
+    min-height: 44px;
+    padding-block: 8px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .exam-result-report .exam-report-actions .app-button-content { min-width: 0; line-height: 1.35; }
+}
+@media screen and (max-width: 360px) {
+  .exam-result-report .exam-report-metrics { grid-template-columns: minmax(0, 1fr); }
+}
 @media print {
   /* Normal printing remains a fallback; the action uses an isolated A4 document. */
   .exam-result-report { max-width: none; border: 0; break-inside: auto; }
