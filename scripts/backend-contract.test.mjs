@@ -1456,9 +1456,13 @@ test('cancellation acknowledges an exact webhook commit when provider read-back 
     assert.equal(read.pathname, '/rest/v1/payment_orders');
     assert.equal(read.searchParams.get('id'), 'eq.' + orderId);
     assert.equal(read.searchParams.get('user_id'), 'eq.' + userId);
-    assert.deepEqual(fixture.calls.filter(c => c.url.includes('razorpay.com') || c.url.includes('/rest/v1/'))
-      .map(c => new URL(c.url).pathname), ['/rest/v1/rpc/reserve_payment_order', '/v1/payment_links',
-        '/v1/payment_links/' + issuedLink.id + '/cancel', '/v1/payment_links', '/rest/v1/payment_orders']);
+    const links = 'https://api.razorpay.com/v1/payment_links';
+    const lookupUrl = links + '?reference_id=' + reference;
+    assert.deepEqual(fixture.calls.map(c => c.url), [
+      serviceUrl + '/auth/v1/user', cacheUrl, serviceUrl + '/rest/v1/rpc/reserve_payment_order',
+      lookupUrl, links + '/' + issuedLink.id + '/cancel', lookupUrl,
+      serviceUrl + '/rest/v1/payment_orders' + read.search,
+    ]);
   }
 });
 
