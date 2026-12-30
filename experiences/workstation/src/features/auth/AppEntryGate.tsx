@@ -49,7 +49,7 @@ function BrandSplash({ status = "Initializing typing workspace", exiting = false
 function AccessEnded() {
   const auth = useWorkspaceAuth();
   const suspended = auth.identity?.status === "suspended";
-  const [showPricing, setShowPricing] = useState(() => auth.identity?.status === "expired" && !!websitePlan());
+  const [showPricing, setShowPricing] = useState(() => !suspended && !!websitePlan());
 
   if (showPricing && !suspended) {
     return <Suspense fallback={<p role="status">Opening plans…</p>}><PricingWorkspace onBack={() => setShowPricing(false)} /></Suspense>;
