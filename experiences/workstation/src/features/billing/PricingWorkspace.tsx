@@ -73,9 +73,14 @@ function readableCheckoutError(error: unknown) {
   return "Checkout could not be confirmed. If you already paid, verify the payment before trying again.";
 }
 
-export function PricingWorkspace({ onBack }: { readonly onBack: () => void }) {
+interface PricingProps {
+  readonly onBack: () => void;
+  readonly deviceVerified: boolean;
+}
+
+export function PricingWorkspace(props: PricingProps) {
   const scope = useSyncExternalStore(subscribeStorageScope, getAccountStorageScope);
-  return <Checkout key={scope} scope={scope} onBack={onBack} />;
+  return <Checkout key={scope} scope={scope} {...props} />;
 }
 
 // Requests can outlive Plans. One generation per tab/account also distinguishes
@@ -83,7 +88,7 @@ export function PricingWorkspace({ onBack }: { readonly onBack: () => void }) {
 const generations = new Map<string, symbol>();
 const mountedCheckouts = new Map<string, (order: PendingCheckout | null) => void>();
 
-function Checkout({ scope, onBack }: { readonly scope: string; readonly onBack: () => void }) {
+function Checkout({ scope, onBack, deviceVerified }: PricingProps & { readonly scope: string }) {
   const storageKey = `bhashayantra:checkout:${scope}`;
   const [pending, updatePending] = useState(() => restorePending(storageKey));
   const [selectedPlan, setSelectedPlan] = useState<PlanId>(() => pending?.planCode ?? websitePlan() ?? "exam-90");
@@ -131,6 +136,7 @@ function Checkout({ scope, onBack }: { readonly scope: string; readonly onBack: 
   const conflict = pending && !received && !isInstitution && (cancelling || selected.id !== pending.planCode) ? pending : null;
   const pendingOrderId = pending && (received || cancelling || pending.planCode === selected.id) ? pending.orderId : null;
   const recovering = pendingOrderId && pending?.recovery === "unconfirmed";
+  const warnDevice = !deviceVerified && !isInstitution && !received && !conflict;
   const previousName = DEVELOPMENT_PLAN_CATALOG.find(plan => plan.id === conflict?.planCode)?.name;
 
   function retainCheckout(order: PendingCheckout) {
@@ -294,7 +300,7 @@ function Checkout({ scope, onBack }: { readonly scope: string; readonly onBack: 
     // Existing orders always take priority. Never auto-cancel or replace one.
     if (pending) {
       if (!cancelling) void verifyPayment(true);
-    } else if (requested && requested === selected.id) {
+    } else if (deviceVerified && requested && requested === selected.id) {
       void openCheckout(true);
     }
   });
@@ -359,10 +365,13 @@ function Checkout({ scope, onBack }: { readonly scope: string; readonly onBack: 
           {notice && <div className={`checkout-payment-notice ${notice.kind}`} role="status">{notice.text}</div>}
           {!isSupabaseConfigured && <p role="status">Online checkout is unavailable in this local browser workstation. No payment or licence activation is performed.</p>}
           {checkoutUrl && <a href={checkoutUrl} target="_blank" rel="noopener noreferrer">Continue to secure checkout</a>}
+          {warnDevice && <p id="checkout-device-warning" className="checkout-payment-notice info" role="status">
+            Device eligibility has not been checked. If this browser was revoked or your device limit is full, you may need another registered device after renewal.
+          </p>}
           <div className="checkout-payment-actions">
-            {!received && <Button size="lg" disabled={isInstitution || !isSupabaseConfigured || !BILLING_RELEASE_STATUS.purchasable || busy !== null} onClick={conflict ? () => void cancelPreviousCheckout() : () => void openCheckout()}>
+            {!received && <Button size="lg" aria-describedby={warnDevice ? "checkout-device-warning" : undefined} disabled={isInstitution || !isSupabaseConfigured || !BILLING_RELEASE_STATUS.purchasable || busy !== null} onClick={conflict ? () => void cancelPreviousCheckout() : () => void openCheckout()}>
               {busy === "checkout" || busy === "cancel" ? <LoaderCircle className="checkout-spinner" /> : <ExternalLink />}
-              {conflict ? cancelling ? "Retry cancellation" : "Cancel previous checkout" : recovering ? "Recover checkout" : isInstitution ? "Contact sales" : !isSupabaseConfigured ? "Checkout unavailable" : "Open secure checkout"}
+              {conflict ? cancelling ? "Retry cancellation" : "Cancel previous checkout" : recovering ? "Recover checkout" : isInstitution ? "Contact sales" : !isSupabaseConfigured ? "Checkout unavailable" : warnDevice ? "Confirm checkout" : "Open secure checkout"}
             </Button>}
             {cancelling && conflict && <Button size="lg" variant="outline" disabled={busy !== null || !isSupabaseConfigured || !BILLING_RELEASE_STATUS.purchasable} onClick={() => void cancelPreviousCheckout(true)}>Recover and cancel</Button>}
             {pendingOrderId && <Button size="lg" variant="outline" disabled={busy !== null} onClick={() => void verifyPayment(false)}>{busy === "verify" && <LoaderCircle className="checkout-spinner" />}Verify payment</Button>}
