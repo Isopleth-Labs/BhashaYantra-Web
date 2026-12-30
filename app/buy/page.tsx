@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowRight, ArrowUpRight, Check, CreditCard, EnvelopeSimple, Monitor, ShieldCheck } from '@phosphor-icons/react/dist/ssr';
+import { ArrowRight, ArrowUpRight, Check, CreditCard, LockKey, Monitor, ShieldCheck } from '@phosphor-icons/react/dist/ssr';
 import { SiteHeader } from '../home/site-header';
 import { SiteFooter } from '../home/site-footer';
 import { PurchaseChooser } from './purchase-chooser';
@@ -9,13 +9,13 @@ import styles from './buy-page.module.css';
 
 export const metadata: Metadata = {
   title: 'Buy BhashaYantra | INR Plans',
-  description: 'Choose a BhashaYantra browser Workstation licence in INR and request a secure Razorpay-hosted payment link from Isopleth Labs.',
+  description: 'Choose a BhashaYantra browser Workstation licence in INR and sign in for secure Razorpay checkout.',
 };
 
 const included = ['One named individual', 'One registered browser installation', 'Typing, practice, tests & local results', 'Digital delivery only'];
 
 const steps = [
-  { title: 'Request your link', icon: EnvelopeSimple, description: 'Choose your licence and email Isopleth Labs. We send the matching secure payment link.' },
+  { title: 'Choose your plan', icon: LockKey, description: 'Select Buy Now and sign in if prompted. Your chosen licence carries through to checkout.' },
   { title: 'Pay securely', icon: CreditCard, description: 'Review your plan and price on the Razorpay-hosted page before completing payment.' },
   { title: 'Open the browser Workstation', icon: Monitor, description: 'After successful provider confirmation, receive your access and activation instructions digitally.' },
 ];
@@ -73,7 +73,7 @@ export default function BuyPage() {
           <div className={styles.faq}>
             <details open>
               <summary>How do I pay?</summary>
-              <p>Prices are in Indian rupees. Requesting a payment link opens an email to Isopleth Labs; it does not charge you. Payment happens only on the matching Razorpay-hosted page sent for your selected plan.</p>
+              <p>Select Buy Now and sign in if prompted. Confirm the price in INR on Razorpay before paying. If you have an earlier checkout, verify or resolve it first. Your licence activates after payment is verified.</p>
             </details>
             <details>
               <summary>When will I receive my licence?</summary>

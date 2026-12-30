@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, Building2, Check, CreditCard, ExternalLink, Laptop, LoaderCircle, LockKeyhole, ShieldCheck, Sparkles, UserRound, Zap } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -6,6 +6,7 @@ import { getAccountStorageScope, getRawBrowserStorage, subscribeStorageScope } f
 import { invokeAuthenticatedFunction } from "@/data/supabase/authenticated-api";
 import { isSupabaseConfigured, supabase } from "@/data/supabase/client";
 import { BILLING_RELEASE_STATUS, DEVELOPMENT_PLAN_CATALOG, type PlanId } from "@/domain/billing/plan-catalog";
+import { consumeBuyNow, websitePlan } from "./website-plan";
 
 interface CheckoutResponse {
   readonly orderId: string;
@@ -85,7 +86,7 @@ const mountedCheckouts = new Map<string, (order: PendingCheckout | null) => void
 function Checkout({ scope, onBack }: { readonly scope: string; readonly onBack: () => void }) {
   const storageKey = `bhashayantra:checkout:${scope}`;
   const [pending, updatePending] = useState(() => restorePending(storageKey));
-  const [selectedPlan, setSelectedPlan] = useState<PlanId>(pending?.planCode ?? "exam-90");
+  const [selectedPlan, setSelectedPlan] = useState<PlanId>(() => pending?.planCode ?? websitePlan() ?? "exam-90");
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState<"checkout" | "verify" | "cancel" | null>(null);
   const [notice, setNotice] = useState<{ readonly kind: "info" | "success" | "error"; readonly text: string } | null>(null);
@@ -140,8 +141,9 @@ function Checkout({ scope, onBack }: { readonly scope: string; readonly onBack: 
     if (order.recovery) setSelectedPlan(order.planCode);
   }
 
-  async function openCheckout() {
-    if (selected.id === "institution" || busy || conflict || received || !isSupabaseConfigured) return;
+  async function openCheckout(fromWebsite = false) {
+    if (selected.id === "institution" || busy || conflict || received || !isSupabaseConfigured || !BILLING_RELEASE_STATUS.purchasable) return;
+    if (!scope.startsWith("account:") || getAccountStorageScope() !== scope) return;
     const operation = beginOperation();
     if (!operation) return;
     setBusy("checkout");
@@ -149,7 +151,8 @@ function Checkout({ scope, onBack }: { readonly scope: string; readonly onBack: 
     try {
       const result = await invokeAuthenticatedFunction<CheckoutResponse>("create-payment-link", {
         planCode: selected.id, ...(pendingOrderId ? { recoverOrderId: pendingOrderId } : {}),
-      });
+      }, scope.slice("account:".length));
+      if (getAccountStorageScope() !== scope) return;
       if (!validOrderId(result.orderId) || (pendingOrderId && result.orderId !== pendingOrderId)) throw new Error("Invalid checkout response.");
       if (pendingOrderId && (result.status === "cancelled" || result.status === "expired")) {
         if (!operation.save(null)) return;
@@ -157,9 +160,17 @@ function Checkout({ scope, onBack }: { readonly scope: string; readonly onBack: 
         setNotice({ kind: "info", text: `Checkout ${result.status}. If you were not charged, open a new secure checkout. Otherwise contact support.` });
         return;
       }
-      if (!RAZORPAY_CHECKOUT.test(result.checkoutUrl)) throw new Error("Invalid checkout response.");
+      if (result.status !== "link_created" || typeof result.checkoutUrl !== "string" ||
+          !RAZORPAY_CHECKOUT.test(result.checkoutUrl) || !(Date.parse(result.expiresAt) > Date.now())) {
+        throw new Error("Invalid checkout response.");
+      }
       if (!operation.save({ orderId: result.orderId, planCode: selected.id })) return;
       setCheckoutUrl(result.checkoutUrl);
+      if (fromWebsite) {
+        setNotice({ kind: "info", text: "Opening Razorpay. Return to Plans after payment to check activation." });
+        window.parent.location.assign(result.checkoutUrl);
+        return;
+      }
       window.open(result.checkoutUrl, "_blank", "noopener,noreferrer");
       setNotice({ kind: "info", text: "Continue through the secure checkout link below. After payment, return here to check the server confirmation." });
     } catch (error) {
@@ -278,6 +289,31 @@ function Checkout({ scope, onBack }: { readonly scope: string; readonly onBack: 
     }
   }, [busy, pendingOrderId, pending, beginOperation, scope]);
 
+  const continuePurchase = useEffectEvent(() => {
+    const requested = consumeBuyNow();
+    // Existing orders always take priority. Never auto-cancel or replace one.
+    if (pending) {
+      if (!cancelling) void verifyPayment(true);
+    } else if (requested && requested === selected.id) {
+      void openCheckout(true);
+    }
+  });
+  useEffect(() => {
+    if (!websitePlan() || !supabase || !scope.startsWith("account:")) return;
+    let active = true;
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (!active || getAccountStorageScope() !== scope) return;
+      if (error || !data.session || scope !== `account:${data.session.user.id}`) {
+        consumeBuyNow();
+        return;
+      }
+      continuePurchase();
+    }).catch(() => {
+      if (active) consumeBuyNow();
+    });
+    return () => { active = false; };
+  }, [scope]);
+
   useEffect(() => {
     if (!pendingOrderId) return;
     const verifyOnReturn = () => void verifyPayment(true);
@@ -291,9 +327,9 @@ function Checkout({ scope, onBack }: { readonly scope: string; readonly onBack: 
         <button type="button" className="pricing-back" onClick={onBack}><ArrowLeft /> Back to settings</button>
         <div className="pricing-hero-copy">
           <span className="page-eyebrow"><Sparkles /> BHASHAYANTRA PRO</span>
-          <h1>Desktop plans and account activation.</h1>
-          <p>These plans describe Windows product licences. Browser workstation tools run locally; payment and account activation require a configured service and a signed-in account.</p>
-          <div className="pricing-trust"><span><ShieldCheck /> Server confirmation</span><span><Laptop /> Desktop licence</span><span><Zap /> Local typing core</span></div>
+          <h1>Workstation plans and account activation.</h1>
+          <p>Choose access for your browser Workstation. Each personal plan includes one registered device. Renewing preserves any additional device allowance on your account.</p>
+          <div className="pricing-trust"><span><ShieldCheck /> Server confirmation</span><span><Laptop /> Browser licence</span><span><Zap /> Local typing core</span></div>
         </div>
         <div className="pricing-status"><span>{BILLING_RELEASE_STATUS.label}</span><strong>Razorpay Payment Links</strong><small>Card, UPI and other methods are shown by Razorpay according to merchant configuration.</small></div>
       </header>
@@ -324,7 +360,7 @@ function Checkout({ scope, onBack }: { readonly scope: string; readonly onBack: 
           {!isSupabaseConfigured && <p role="status">Online checkout is unavailable in this local browser workstation. No payment or licence activation is performed.</p>}
           {checkoutUrl && <a href={checkoutUrl} target="_blank" rel="noopener noreferrer">Continue to secure checkout</a>}
           <div className="checkout-payment-actions">
-            {!received && <Button size="lg" disabled={isInstitution || !isSupabaseConfigured || !BILLING_RELEASE_STATUS.purchasable || busy !== null} onClick={conflict ? () => void cancelPreviousCheckout() : openCheckout}>
+            {!received && <Button size="lg" disabled={isInstitution || !isSupabaseConfigured || !BILLING_RELEASE_STATUS.purchasable || busy !== null} onClick={conflict ? () => void cancelPreviousCheckout() : () => void openCheckout()}>
               {busy === "checkout" || busy === "cancel" ? <LoaderCircle className="checkout-spinner" /> : <ExternalLink />}
               {conflict ? cancelling ? "Retry cancellation" : "Cancel previous checkout" : recovering ? "Recover checkout" : isInstitution ? "Contact sales" : !isSupabaseConfigured ? "Checkout unavailable" : "Open secure checkout"}
             </Button>}
