@@ -28,7 +28,10 @@ async function bundle() {
         if (normalizePath(id) === entry) return `
           import { createRoot } from 'react-dom/client';
           import { PricingWorkspace } from '@/features/billing/PricingWorkspace';
-          createRoot(document.getElementById('root')).render(<PricingWorkspace onBack={() => {}} />);
+          const root = createRoot(document.getElementById('root'));
+          const back = () => root.render(<button onClick={showPlans}>Reopen Plans</button>);
+          function showPlans() { root.render(<PricingWorkspace onBack={back} />); }
+          showPlans();
         `;
         if (id.endsWith('/data/supabase/client.ts')) return 'export const isSupabaseConfigured = true, supabase = null;';
         if (id.endsWith('/data/supabase/authenticated-api.ts')) return 'export const invokeAuthenticatedFunction = window.fixture;';
@@ -56,12 +59,13 @@ test('checkout recovery in Chrome', async t => {
     const history = [];
     await page.exposeFunction('record', (method, body) => {
       history.push([method, body]);
-      if (method !== 'open') return responses.shift();
+      if (method !== 'open') return typeof responses === 'function' ? responses(method, body) : responses.shift();
     });
     await page.addInitScript(() => {
       window.open = url => window.record('open', url);
       window.fixture = async (method, body) => {
-        const [status, data] = await window.record(method, body);
+        const [status, data, delayed] = await window.record(method, body);
+        if (delayed) await new Promise(resolve => { window.releaseReply = resolve; });
         if (status === 0) throw new Error('Response lost');
         if (status === -1) return new Promise(() => {});
         if (status !== 200) throw Object.assign(new Error('HTTP error'), { context: Response.json(data, { status }) });
@@ -76,8 +80,117 @@ test('checkout recovery in Chrome', async t => {
       await page.reload();
       await page.addScriptTag({ content: script });
     };
-    return { page, button, calls: () => history, reload };
+    const leave = async () => {
+      await page.waitForFunction(() => !!window.releaseReply);
+      await button('Back to settings').click();
+      await button('Reopen Plans').waitFor();
+    };
+    const release = () => page.evaluate(async () => {
+      window.releaseReply();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    return { page, button, calls: () => history, reload, leave, release };
   }
+
+  const otherId = '33333333-3333-4333-8333-333333333333';
+  const link = { orderId, status: 'link_created', checkoutUrl: 'https://rzp.io/i/fixture' };
+  for (const [label, delayed] of [['clear', [200, { orderId, status: 'cancelled' }]], ['overwrite', [409, received]]]) {
+    await t.test('a previous mount cannot ' + label + ' a newer checkout', async context => {
+      const { button, calls, reload, leave, release } = await setup(context, [
+        [409, conflict], [...delayed, true], [200, { orderId, status: 'cancelled' }],
+        [200, { ...link, orderId: otherId }], [200, { status: 'link_created' }],
+      ]);
+      await button('Cancel previous checkout').click();
+      await leave();
+      await button('Reopen Plans').click();
+      await button('Retry cancellation').click();
+      await button('Open secure checkout').click();
+      await button('Verify payment').waitFor();
+      await release();
+      await reload();
+      await button('Verify payment').click();
+      assert.deepEqual(calls().at(-1), ['payment-status', { orderId: otherId }]);
+    });
+  }
+
+  await t.test('an old verification cannot erase a newer cancellation for the same ID', async context => {
+    const { page, button, reload, leave, release } = await setup(context, [
+      [200, link], [200, { status: 'expired' }, true], [503, uncertain],
+    ]);
+    await button('Verify payment').click();
+    await leave();
+    await button('Reopen Plans').click();
+    await page.getByRole('radio', { name: /^30-day Exam Pass/ }).click();
+    await button('Cancel previous checkout').click();
+    await page.getByText(/Cancellation could not be confirmed/).waitFor();
+    await release();
+    await reload();
+    await button('Retry cancellation').waitFor();
+  });
+
+  await t.test('an unsuperseded late link survives navigation without opening a popup', async context => {
+    const { button, calls, leave, release } = await setup(context, [[200, link, true]]);
+    await leave();
+    await release();
+    await button('Reopen Plans').click();
+    await button('Verify payment').waitFor();
+    assert.deepEqual(calls(), [['create-payment-link', { planCode: 'exam-90' }]]);
+  });
+
+  await t.test('an older reply cannot supersede a retry with an identical stored cancellation marker', async context => {
+    const { page, button, leave, release, reload } = await setup(context, [
+      [409, conflict], [409, received, true], [503, uncertain],
+    ]);
+    await button('Cancel previous checkout').click();
+    await leave();
+    await button('Reopen Plans').click();
+    await button('Retry cancellation').click();
+    await page.getByText(/Cancellation could not be confirmed/).waitFor();
+    await release();
+    await reload();
+    await button('Retry cancellation').waitFor();
+  });
+
+  await t.test('empty lookup allows explicit recovery and cancellation of only the aged reservation', async context => {
+    const reservedAt = Date.now() - 46_000;
+    let providerLink = null;
+    const recover = { planCode: original.planCode, recoverOrderId: orderId };
+    const { page, button, calls, reload } = await setup(context, (method, body) => {
+      if (body.planCode === 'exam-90') return [409, conflict];
+      if (body.cancelOrderId === orderId) return providerLink ? [200, { orderId, status: 'cancelled' }] : [503, uncertain];
+      if (body.recoverOrderId === orderId && Date.now() - reservedAt > 45_000) {
+        providerLink = link;
+        return [200, providerLink];
+      }
+      return [503, uncertain];
+    });
+    await button('Cancel previous checkout').click();
+    await page.getByText(/Cancellation could not be confirmed/).waitFor();
+    await reload();
+    await button('Recover and cancel').click();
+    await page.getByText(/Previous checkout cancelled/).waitFor();
+    assert.deepEqual(calls(), [
+      ['create-payment-link', { planCode: 'exam-90' }], ['create-payment-link', original],
+      ['create-payment-link', recover], ['create-payment-link', original],
+    ]);
+  });
+
+  await t.test('mismatched recovery cannot trigger cancellation and a lost retry keeps its intent', async context => {
+    const { page, button, calls, reload } = await setup(context, [
+      [409, conflict], [503, uncertain], [200, { ...link, orderId: otherId }], [200, link], [0], [200, { orderId, status: 'expired' }],
+    ]);
+    await button('Cancel previous checkout').click();
+    await button('Recover and cancel').click();
+    await page.getByText(/Cancellation could not be confirmed/).waitFor();
+    assert.equal(calls().length, 3);
+    await button('Recover and cancel').click();
+    await page.getByText(/Cancellation could not be confirmed/).waitFor();
+    await reload();
+    await button('Retry cancellation').click();
+    await page.getByText(/Previous checkout expired/).waitFor();
+    const recover = { planCode: original.planCode, recoverOrderId: orderId };
+    assert.deepEqual(calls().slice(1), [original, recover, recover, original, original].map(body => ['create-payment-link', body]));
+  });
 
   await t.test('received on reopen exposes verification and only an applied benefit confirms activation', async context => {
     const { page, button, calls } = await setup(context, [
