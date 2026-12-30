@@ -105,7 +105,8 @@ function Checkout({ scope, onBack, deviceVerified }: PricingProps & { readonly s
 
   const beginOperation = useCallback(() => {
     const storage = getRawBrowserStorage("session");
-    const mounted = () => mountedCheckouts.get(storageKey) === updatePending;
+    const activeMount = () => getAccountStorageScope() === scope ? mountedCheckouts.get(storageKey) : undefined;
+    const mounted = () => activeMount() === updatePending;
     if (!mounted() || restorePending(storageKey)?.orderId !== pending?.orderId) return null;
     const generation = Symbol();
     generations.set(storageKey, generation);
@@ -118,7 +119,7 @@ function Checkout({ scope, onBack, deviceVerified }: PricingProps & { readonly s
       else storage.setItem(storageKey, expected);
       // Keep a late result when nobody superseded it, without opening a popup
       // or continuing a request chain from a screen the user left.
-      mountedCheckouts.get(storageKey)?.(mounted() ? order : restorePending(storageKey));
+      activeMount()?.(mounted() ? order : restorePending(storageKey));
       return mounted();
     }
     function finish() {
@@ -127,7 +128,7 @@ function Checkout({ scope, onBack, deviceVerified }: PricingProps & { readonly s
       if (mounted()) setBusy(null);
     }
     return { current, mounted, save, finish };
-  }, [storageKey, pending]);
+  }, [storageKey, pending, scope]);
 
   const selected = DEVELOPMENT_PLAN_CATALOG.find((plan) => plan.id === selectedPlan) ?? DEVELOPMENT_PLAN_CATALOG[1];
   const isInstitution = selected.id === "institution";
@@ -158,7 +159,6 @@ function Checkout({ scope, onBack, deviceVerified }: PricingProps & { readonly s
       const result = await invokeAuthenticatedFunction<CheckoutResponse>("create-payment-link", {
         planCode: selected.id, ...(pendingOrderId ? { recoverOrderId: pendingOrderId } : {}),
       }, scope.slice("account:".length));
-      if (getAccountStorageScope() !== scope) return;
       if (!validOrderId(result.orderId) || (pendingOrderId && result.orderId !== pendingOrderId)) throw new Error("Invalid checkout response.");
       if (pendingOrderId && (result.status === "cancelled" || result.status === "expired")) {
         if (!operation.save(null)) return;
@@ -183,7 +183,7 @@ function Checkout({ scope, onBack, deviceVerified }: PricingProps & { readonly s
       const previous = await pendingCheckout(error, selected.id, pendingOrderId ?? undefined);
       if (previous) {
         if (operation.save(previous)) retainCheckout(previous);
-      } else if (operation.current()) {
+      } else if (operation.current() && operation.mounted()) {
         setNotice({ kind: "error", text: readableCheckoutError(error) });
       }
     } finally {
