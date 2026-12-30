@@ -108,7 +108,10 @@ test('checkout recovery in Chrome', async t => {
   }
 
   const otherId = '33333333-3333-4333-8333-333333333333';
-  const link = { orderId, status: 'link_created', checkoutUrl: 'https://rzp.io/i/fixture' };
+  const link = {
+    orderId, status: 'link_created', checkoutUrl: 'https://rzp.io/i/fixture',
+    expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+  };
   const applied = { status: 'paid', benefitStatus: 'applied', entitlementExpiresAt: '2030-01-01T00:00:00Z' };
 
   await t.test('leaving Plans during verification still refreshes the same account exactly once', async context => {
@@ -333,9 +336,8 @@ test('checkout recovery in Chrome', async t => {
   }
 
   await t.test('pending order settles during reload and verification remains bound to that order', async context => {
-    const checkoutUrl = 'https://rzp.io/i/fixture';
     const { page, button, calls, reload } = await setup(context, [
-      [200, { orderId, checkoutUrl, status: 'link_created' }], [409, received],
+      [200, link], [409, received],
       [200, { status: 'paid', benefitStatus: 'applied', entitlementExpiresAt: '2030-01-01T00:00:00Z' }],
     ]);
     await button('Verify payment').waitFor();
@@ -349,7 +351,7 @@ test('checkout recovery in Chrome', async t => {
     await button('Verify payment').click();
     await page.getByText(/has been activated/).waitFor();
     assert.deepEqual(calls(), [
-      ['create-payment-link', { planCode: 'exam-90' }], ['open', checkoutUrl],
+      ['create-payment-link', { planCode: 'exam-90' }], ['open', link.checkoutUrl],
       ['create-payment-link', { planCode: 'exam-90', recoverOrderId: orderId }], ['payment-status', { orderId }],
     ]);
   });
