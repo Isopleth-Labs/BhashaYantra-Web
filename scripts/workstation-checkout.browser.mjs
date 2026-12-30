@@ -47,22 +47,36 @@ test('checkout recovery in Chrome', async t => {
     let requests = 0;
     context.after(async () => { await page.close(); assert.equal(requests, 0); });
     page.setDefaultTimeout(3000);
-    await page.route('**/*', route => { requests++; return route.abort(); });
-    await page.setContent('<div id="root"></div>');
-    await page.evaluate(queue => {
-      window.calls = [];
-      window.open = url => window.calls.push(['open', url]);
+    const origin = 'https://checkout.example.invalid/';
+    await page.route('**/*', route => {
+      if (route.request().url() === origin) return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
+      requests++;
+      return route.abort();
+    });
+    const history = [];
+    await page.exposeFunction('record', (method, body) => {
+      history.push([method, body]);
+      if (method !== 'open') return responses.shift();
+    });
+    await page.addInitScript(() => {
+      window.open = url => window.record('open', url);
       window.fixture = async (method, body) => {
-        window.calls.push([method, body]);
-        const [status, data] = queue.shift();
+        const [status, data] = await window.record(method, body);
+        if (status === 0) throw new Error('Response lost');
+        if (status === -1) return new Promise(() => {});
         if (status !== 200) throw Object.assign(new Error('HTTP error'), { context: Response.json(data, { status }) });
         return data;
       };
-    }, responses);
+    });
+    await page.goto(origin);
     await page.addScriptTag({ content: script });
     const button = name => page.getByRole('button', { name, exact: true });
     await button('Open secure checkout').click();
-    return { page, button, calls: () => page.evaluate(() => window.calls) };
+    const reload = async () => {
+      await page.reload();
+      await page.addScriptTag({ content: script });
+    };
+    return { page, button, calls: () => history, reload };
   }
 
   await t.test('received on reopen exposes verification and only an applied benefit confirms activation', async context => {
@@ -82,27 +96,60 @@ test('checkout recovery in Chrome', async t => {
     assert.equal(await button('Verify payment').count(), 0);
   });
 
-  await t.test('an uncertain cancellation retries only the original plan before switching', async context => {
+  for (const [failure, label] of [[503, 'ambiguous'], [0, 'lost'], [-1, 'interrupted']]) {
+    await t.test(label + ' cancellation survives reload and retries only the original cancellation', async context => {
+      const { page, button, calls, reload } = await setup(context, [
+        [409, conflict], [failure, uncertain], [200, { orderId, status: 'cancelled' }],
+      ]);
+      await button('Cancel previous checkout').click();
+      if (failure !== -1) await page.getByText(/Cancellation could not be confirmed/).waitFor();
+      else await page.getByRole('button', { name: 'Retry cancellation', disabled: true }).waitFor();
+      await reload();
+      await button('Retry cancellation').waitFor();
+      assert.equal(await button('Recover checkout').count(), 0);
+      assert.equal(await button('Open secure checkout').count(), 0);
+      await button('Retry cancellation').click();
+      await page.getByText(/Previous checkout cancelled/).waitFor();
+      await reload();
+      await button('Open secure checkout').waitFor();
+      assert.deepEqual(calls(), [
+        ['create-payment-link', { planCode: 'exam-90' }], ['create-payment-link', original], ['create-payment-link', original],
+      ]);
+    });
+  }
+
+  await t.test('pending order settles during reload and verification remains bound to that order', async context => {
     const checkoutUrl = 'https://rzp.io/i/fixture';
-    const { page, button, calls } = await setup(context, [
-      [409, conflict], [503, uncertain], [503, uncertain], [200, { orderId, checkoutUrl }], [200, { orderId, status: 'cancelled' }],
+    const { page, button, calls, reload } = await setup(context, [
+      [200, { orderId, checkoutUrl, status: 'link_created' }], [409, received],
+      [200, { status: 'paid', benefitStatus: 'applied', entitlementExpiresAt: '2030-01-01T00:00:00Z' }],
     ]);
-    await button('Cancel previous checkout').click();
-    await button('Recover checkout').waitFor();
-    assert.equal(await page.getByRole('radio', { name: /^30-day Exam Pass/ }).getAttribute('aria-checked'), 'true');
-    assert.equal((await calls()).length, 2);
+    await button('Verify payment').waitFor();
+    await reload();
     await button('Recover checkout').click();
-    await button('Recover checkout').click();
-    await page.getByText('Continue to secure checkout', { exact: true }).waitFor();
-    await page.getByRole('radio', { name: /90-day Exam/ }).click();
-    await button('Cancel previous checkout').click();
-    await button('Open secure checkout').waitFor();
-    assert.deepEqual(await calls(), [
-      ['create-payment-link', { planCode: 'exam-90' }], ['create-payment-link', original],
-      ['create-payment-link', { planCode: 'exam-30' }], ['create-payment-link', { planCode: 'exam-30' }],
-      ['open', checkoutUrl], ['create-payment-link', original],
+    await page.getByText(/Payment received/).waitFor();
+    await reload();
+    await button('Verify payment').waitFor();
+    assert.equal(await button('Recover checkout').count(), 0);
+    assert.equal(await button('Open secure checkout').count(), 0);
+    await button('Verify payment').click();
+    await page.getByText(/has been activated/).waitFor();
+    assert.deepEqual(calls(), [
+      ['create-payment-link', { planCode: 'exam-90' }], ['open', checkoutUrl],
+      ['create-payment-link', { planCode: 'exam-90', recoverOrderId: orderId }], ['payment-status', { orderId }],
     ]);
   });
+
+  for (const status of ['expired', 'cancelled']) {
+    await t.test('unconfirmed checkout closed as ' + status + ' does not open another link', async context => {
+      const { page, button, calls } = await setup(context, [[503, uncertain], [200, { orderId, status }]]);
+      await button('Recover checkout').click();
+      await page.getByRole('status').filter({ hasText: status }).waitFor();
+      assert.deepEqual(calls(), [
+        ['create-payment-link', { planCode: 'exam-90' }], ['create-payment-link', { planCode: 'exam-90', recoverOrderId: orderId }],
+      ]);
+    });
+  }
 
   await t.test('payment racing cancellation switches to verification without a replacement link', async context => {
     const { page, button, calls } = await setup(context, [[409, conflict], [409, received], [200, { status: 'link_created' }]]);
