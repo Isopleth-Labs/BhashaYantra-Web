@@ -27,13 +27,28 @@ async function bundle() {
       load(id) {
         if (normalizePath(id) === entry) return `
           import { createRoot } from 'react-dom/client';
+          import { setAccountStorageScope } from '@/data/browser-storage';
           import { PricingWorkspace } from '@/features/billing/PricingWorkspace';
+          window.switchAccount = id => { window.sessionOwner = id; setAccountStorageScope(id); };
+          window.switchAccount('fixture-a');
           const root = createRoot(document.getElementById('root'));
           const back = () => root.render(<button onClick={showPlans}>Reopen Plans</button>);
           function showPlans() { root.render(<PricingWorkspace onBack={back} />); }
           showPlans();
         `;
-        if (id.endsWith('/data/supabase/client.ts')) return 'export const isSupabaseConfigured = true, supabase = null;';
+        if (id.endsWith('/data/supabase/client.ts')) return `
+          export const isSupabaseConfigured = true;
+          const session = () => ({ data: { session: { user: { id: window.sessionOwner } } }, error: null });
+          window.refreshes = [];
+          export const supabase = { auth: {
+            getSession: async () => session(),
+            refreshSession: async () => {
+              window.refreshes.push(window.sessionOwner);
+              if (window.delayRefresh) await new Promise(resolve => { window.releaseReply = resolve; });
+              return window.failRefresh ? { data: { session: null }, error: new Error('offline') } : session();
+            },
+          } };
+        `;
         if (id.endsWith('/data/supabase/authenticated-api.ts')) return 'export const invokeAuthenticatedFunction = window.fixture;';
       },
     }],
@@ -94,6 +109,92 @@ test('checkout recovery in Chrome', async t => {
 
   const otherId = '33333333-3333-4333-8333-333333333333';
   const link = { orderId, status: 'link_created', checkoutUrl: 'https://rzp.io/i/fixture' };
+  const applied = { status: 'paid', benefitStatus: 'applied', entitlementExpiresAt: '2030-01-01T00:00:00Z' };
+
+  await t.test('leaving Plans during verification still refreshes the same account exactly once', async context => {
+    const { page, button, leave, release } = await setup(context, [[409, received], [200, applied, true]]);
+    await button('Verify payment').click();
+    await leave();
+    await release();
+    assert.deepEqual(await page.evaluate(() => window.refreshes), ['fixture-a']);
+    await button('Reopen Plans').click();
+    await button('Open secure checkout').waitFor();
+    assert.equal(await button('Verify payment').count(), 0);
+  });
+
+  await t.test('switching accounts before a paid reply cannot refresh B or lose A’s verification', async context => {
+    const { page, button, leave, release } = await setup(context, [[409, received], [200, applied, true]]);
+    await button('Verify payment').click();
+    await leave();
+    await page.evaluate(() => window.switchAccount('fixture-b'));
+    await button('Reopen Plans').click();
+    await button('Open secure checkout').waitFor();
+    await release();
+    assert.deepEqual(await page.evaluate(() => window.refreshes), []);
+    assert.equal(await button('Verify payment').count(), 0);
+    await page.evaluate(() => window.switchAccount('fixture-a'));
+    await button('Verify payment').waitFor();
+  });
+
+  await t.test('refresh failure retains verification across reload and a retry never opens another checkout', async context => {
+    const { page, button, calls, reload } = await setup(context, [[409, received], [200, applied], [200, applied]]);
+    await page.evaluate(() => { window.failRefresh = true; });
+    await button('Verify payment').click();
+    await page.getByText(/refresh your account/).waitFor();
+    assert.equal(await button('Open secure checkout').count(), 0);
+    await reload();
+    await button('Verify payment').click();
+    await page.getByText(/has been activated/).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.refreshes), ['fixture-a']);
+    assert.deepEqual(calls().slice(1), Array(2).fill(['payment-status', { orderId }]));
+  });
+
+  await t.test('a session change ahead of the account scope cannot refresh the wrong user', async context => {
+    const { page, button, leave, release } = await setup(context, [[409, received], [200, applied, true]]);
+    await button('Verify payment').click();
+    await leave();
+    await page.evaluate(() => { window.sessionOwner = 'fixture-b'; });
+    await release();
+    assert.deepEqual(await page.evaluate(() => window.refreshes), []);
+    await button('Reopen Plans').click();
+    await button('Verify payment').waitFor();
+    assert.equal(await button('Open secure checkout').count(), 0);
+  });
+
+  await t.test('switching accounts during refresh preserves the original verification route', async context => {
+    const { page, button, leave, release } = await setup(context, [[409, received], [200, applied]]);
+    await page.evaluate(() => { window.delayRefresh = true; });
+    await button('Verify payment').click();
+    await leave();
+    await page.evaluate(() => window.switchAccount('fixture-b'));
+    await release();
+    assert.deepEqual(await page.evaluate(() => window.refreshes), ['fixture-a']);
+    await button('Reopen Plans').click();
+    await button('Open secure checkout').waitFor();
+    await page.evaluate(() => window.switchAccount('fixture-a'));
+    await button('Verify payment').waitFor();
+    assert.equal(await button('Open secure checkout').count(), 0);
+  });
+
+  await t.test('late refresh completion cannot clear a newer checkout after remount', async context => {
+    const { page, button, leave, release, reload, calls } = await setup(context, [
+      [409, received], [200, applied], [200, applied], [200, { ...link, orderId: otherId }], [200, { status: 'link_created' }],
+    ]);
+    await page.evaluate(() => { window.delayRefresh = true; });
+    await button('Verify payment').click();
+    await leave();
+    await page.evaluate(() => { window.delayRefresh = false; });
+    await button('Reopen Plans').click();
+    await button('Verify payment').click();
+    await button('Open secure checkout').click();
+    await button('Verify payment').waitFor();
+    await release();
+    await reload();
+    await button('Verify payment').click();
+    await page.getByText(/Waiting for payment/).waitFor();
+    assert.deepEqual(calls().at(-1), ['payment-status', { orderId: otherId }]);
+  });
+
   for (const [label, delayed] of [['clear', [200, { orderId, status: 'cancelled' }]], ['overwrite', [409, received]]]) {
     await t.test('a previous mount cannot ' + label + ' a newer checkout', async context => {
       const { button, calls, reload, leave, release } = await setup(context, [

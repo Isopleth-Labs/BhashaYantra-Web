@@ -74,7 +74,7 @@ function readableCheckoutError(error: unknown) {
 
 export function PricingWorkspace({ onBack }: { readonly onBack: () => void }) {
   const scope = useSyncExternalStore(subscribeStorageScope, getAccountStorageScope);
-  return <Checkout key={scope} storageKey={`bhashayantra:checkout:${scope}`} onBack={onBack} />;
+  return <Checkout key={scope} scope={scope} onBack={onBack} />;
 }
 
 // Requests can outlive Plans. One generation per tab/account also distinguishes
@@ -82,7 +82,8 @@ export function PricingWorkspace({ onBack }: { readonly onBack: () => void }) {
 const generations = new Map<string, symbol>();
 const mountedCheckouts = new Map<string, (order: PendingCheckout | null) => void>();
 
-function Checkout({ storageKey, onBack }: { readonly storageKey: string; readonly onBack: () => void }) {
+function Checkout({ scope, onBack }: { readonly scope: string; readonly onBack: () => void }) {
+  const storageKey = `bhashayantra:checkout:${scope}`;
   const [pending, updatePending] = useState(() => restorePending(storageKey));
   const [selectedPlan, setSelectedPlan] = useState<PlanId>(pending?.planCode ?? "exam-90");
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
@@ -216,13 +217,14 @@ function Checkout({ storageKey, onBack }: { readonly storageKey: string; readonl
   }
 
   const verifyPayment = useCallback(async (silent = false) => {
-    if (!pendingOrderId || busy) return;
+    if (!pending || !pendingOrderId || busy) return;
     const operation = beginOperation();
     if (!operation) return;
+    const currentAccount = () => operation.current() && getAccountStorageScope() === scope;
     setBusy("verify");
     try {
       const result = await invokeAuthenticatedFunction<PaymentStatusResponse>("payment-status", { orderId: pendingOrderId });
-      if (!operation.current()) return;
+      if (!currentAccount()) return;
       if (result.status === "cancelled" || result.status === "expired") {
         setCheckoutUrl(null);
         if (!operation.save(null)) return;
@@ -245,26 +247,36 @@ function Checkout({ storageKey, onBack }: { readonly storageKey: string; readonl
         return;
       }
       if (result.benefitStatus !== "applied" || !result.entitlementExpiresAt || !Number.isFinite(Date.parse(result.entitlementExpiresAt))) {
-        if (pending) operation.save({ ...pending, recovery: "received" });
+        operation.save({ ...pending, recovery: "received" });
         setNotice({ kind: "info", text: result.benefitStatus === "review_required"
           ? "Payment received. Your plan benefit is under review. Please do not pay again."
           : "Payment received. Plan activation is not yet confirmed. Verify again before making another payment." });
         return;
       }
-      if (!operation.save(null)) return;
-      setNotice({ kind: "success", text: "Payment received. Your plan has been activated." });
+      // Session renewal belongs to the account, even after leaving Plans.
+      // Keep a verify-only route until renewal succeeds for that same user.
+      operation.save({ ...pending, recovery: "verify" });
       try {
-        const refreshed = await supabase?.auth.refreshSession();
-        if (refreshed?.error) throw refreshed.error;
+        if (!supabase) throw new Error("Session unavailable");
+        const session = await supabase.auth.getSession();
+        if (!currentAccount()) return;
+        const userId = session.data.session?.user.id;
+        if (session.error || !userId || scope !== `account:${userId}`) throw new Error("Session unavailable");
+        const refreshed = await supabase.auth.refreshSession();
+        if (!currentAccount()) return;
+        if (refreshed.error || refreshed.data.session?.user.id !== userId) throw new Error("Session refresh failed");
+        if (operation.save(null)) setNotice({ kind: "success", text: "Payment received. Your plan has been activated." });
       } catch {
-        if (operation.current()) setNotice({ kind: "info", text: "Your plan has been activated. Sign in again to refresh your account." });
+        if (currentAccount() && operation.mounted()) {
+          setNotice({ kind: "info", text: "Your plan has been activated. Verify payment again or sign in again to refresh your account." });
+        }
       }
     } catch {
-      if (operation.current()) setNotice({ kind: "error", text: "Unable to check payment status. Verify again before making another payment." });
+      if (currentAccount() && operation.mounted()) setNotice({ kind: "error", text: "Unable to check payment status. Verify again before making another payment." });
     } finally {
       operation.finish();
     }
-  }, [busy, pendingOrderId, pending, beginOperation]);
+  }, [busy, pendingOrderId, pending, beginOperation, scope]);
 
   useEffect(() => {
     if (!pendingOrderId) return;
