@@ -52,7 +52,7 @@ function AccessEnded() {
   const [showPricing, setShowPricing] = useState(() => !suspended && !!websitePlan());
 
   if (showPricing && !suspended) {
-    return <Suspense fallback={<p role="status">Opening plans…</p>}><PricingWorkspace onBack={() => setShowPricing(false)} /></Suspense>;
+    return <Suspense fallback={<p role="status">Opening plans…</p>}><PricingWorkspace deviceVerified={false} onBack={() => setShowPricing(false)} /></Suspense>;
   }
 
   return (

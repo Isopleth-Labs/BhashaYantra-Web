@@ -450,7 +450,7 @@ export default function App() {
               onResetPreferences={resetPreferences}
             />
           ) : (
-            <PricingWorkspace onBack={() => setActiveNav("settings")} />
+            <PricingWorkspace deviceVerified onBack={() => setActiveNav("settings")} />
           )}
           </Suspense>
           </WorkspaceToolBoundary>
