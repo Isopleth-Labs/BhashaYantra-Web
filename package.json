@@ -74,7 +74,7 @@
     "terser": "5.51.3",
     "ws": "8.23.0",
     "fflate": "0.7.5",
-    "minimatch@11": "11.0.10"
+    "minimatch@11": "11.0.25"
   },
   "type": "module"
 }

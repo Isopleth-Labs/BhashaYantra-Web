@@ -1,7 +1,7 @@
 import { constantTimeEqual, hmacSha256Hex, serviceEnvironment, serviceHeaders, sha256Hex } from "../_shared/payment.ts";
 import { jsonResponse, readRequestBody, requestBodyFailure, WEBHOOK_BODY_MAX_BYTES } from "../_shared/security.ts";
 
-type PaymentLinkEntity = { id?: unknown; reference_id?: unknown; status?: unknown };
+type PaymentLinkEntity = { id?: unknown; reference_id?: unknown; status?: unknown; amount?: number; amount_paid?: number; currency?: string; notes?: unknown };
 type WebhookBody = { event?: unknown; payload?: { payment_link?: { entity?: PaymentLinkEntity } } };
 
 Deno.serve(async (request) => {
@@ -42,51 +42,37 @@ Deno.serve(async (request) => {
       body: JSON.stringify({ provider_event_id: eventId, event_type: eventType, payload_hash: payloadHash }),
     });
     const insertedEvents = await eventInsert.json().catch(() => null) as null | Array<{ provider_event_id?: string }>;
-    if (!eventInsert.ok) throw new Error("Event ledger unavailable");
+    if (!eventInsert.ok || !Array.isArray(insertedEvents)) throw new Error("Event ledger unavailable");
     if (!insertedEvents?.length) {
       const previous = await fetch(`${environment.restUrl}/payment_events?select=payload_hash,processed_at&provider_event_id=eq.${encodeURIComponent(eventId)}&limit=1`, {
         signal: AbortSignal.timeout(10_000),
         headers: serviceHeaders(environment.serviceRoleKey),
       });
       const previousRows = await previous.json().catch(() => null) as null | Array<{ payload_hash?: string; processed_at?: string | null }>;
-      if (!previous.ok || previousRows?.[0]?.payload_hash !== payloadHash) return jsonResponse(request, { error: "Invalid payment event" }, 400);
-      if (previous.ok && previousRows?.[0]?.processed_at) return jsonResponse(request, { received: true, duplicate: true });
+      if (!previous.ok || !previousRows?.[0]) throw new Error("Event ledger unavailable");
+      if (previousRows[0].payload_hash !== payloadHash) return jsonResponse(request, { error: "Invalid payment event" }, 400);
+      if (previousRows[0].processed_at) return jsonResponse(request, { received: true, duplicate: true });
     }
 
-    const orderResponse = await fetch(
-      `${environment.restUrl}/payment_orders?select=id,status&provider_link_id=eq.${encodeURIComponent(linkId)}&provider_reference=eq.${encodeURIComponent(referenceId)}&limit=1`,
-      { headers: serviceHeaders(environment.serviceRoleKey), signal: AbortSignal.timeout(10_000) },
-    );
-    const orders = await orderResponse.json().catch(() => null) as null | Array<{ id?: string; status?: string }>;
-    const orderId = orders?.[0]?.id ?? "";
-    if (!orderResponse.ok || !orderId) throw new Error("Payment order not found");
-
-    if (eventType === "payment_link.paid") {
-      const activation = await fetch(`${environment.restUrl}/rpc/activate_paid_plan`, {
-        signal: AbortSignal.timeout(10_000),
-        method: "POST",
-        headers: serviceHeaders(environment.serviceRoleKey),
-        body: JSON.stringify({ p_order_id: orderId, p_provider_link_id: linkId, p_paid_at: new Date().toISOString() }),
-      });
-      if (!activation.ok) throw new Error("Entitlement activation failed");
-    } else {
-      const status = eventType === "payment_link.cancelled" ? "cancelled" : "expired";
-      const update = await fetch(`${environment.restUrl}/payment_orders?id=eq.${encodeURIComponent(orderId)}&status=neq.paid`, {
-        signal: AbortSignal.timeout(10_000),
-        method: "PATCH",
-        headers: serviceHeaders(environment.serviceRoleKey),
-        body: JSON.stringify({ status, updated_at: new Date().toISOString() }),
-      });
-      if (!update.ok) throw new Error("Payment status update failed");
+    const status = eventType.slice("payment_link.".length);
+    if (!entity || entity.status !== status || entity.currency !== "INR" ||
+        typeof entity.amount !== "number" || !Number.isSafeInteger(entity.amount) || entity.amount <= 0 ||
+        entity.amount_paid !== (status === "paid" ? entity.amount : 0)) {
+      return jsonResponse(request, { error: "Invalid settlement" }, 400);
     }
-
-    const eventUpdate = await fetch(`${environment.restUrl}/payment_events?provider_event_id=eq.${encodeURIComponent(eventId)}`, {
-      signal: AbortSignal.timeout(10_000),
-      method: "PATCH",
-      headers: serviceHeaders(environment.serviceRoleKey),
-      body: JSON.stringify({ payment_order_id: orderId, processed_at: new Date().toISOString() }),
+    const settled = await fetch(environment.restUrl + "/rpc/reconcile_payment_link", {
+      signal: AbortSignal.timeout(10_000), redirect: "error",
+      method: "POST", headers: serviceHeaders(environment.serviceRoleKey),
+      body: JSON.stringify({ p_event: eventId, p_hash: payloadHash, p_reference: referenceId,
+        p_link: linkId, p_status: status, p_amount: entity.amount, p_currency: entity.currency,
+        p_paid: entity.amount_paid, p_notes: entity.notes ?? null, p_url: null }),
     });
-    if (!eventUpdate.ok) throw new Error("Payment event could not be finalized");
+    if (!settled.ok) throw new Error("Settlement unavailable");
+    const result = await settled.json();
+    if (result?.duplicate === true) return jsonResponse(request, { received: true, duplicate: true });
+    if (!result?.id || result.link !== linkId || (result.status !== status && result.status !== "paid")) {
+      throw new Error("Settlement not confirmed");
+    }
     return jsonResponse(request, { received: true });
   } catch {
     return jsonResponse(request, { error: "Something went wrong" }, 500);

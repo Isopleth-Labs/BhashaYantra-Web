@@ -42,6 +42,13 @@ test('concurrent renewals lock the account before calculating additive duration'
   assert.match(activation, /select trial_ends_at,[\s\S]*from public\.profiles\s+where user_id = target_order.user_id\s+for update;[\s\S]*next_expiry := [^;]*\+ make_interval\(days => target_order.duration_days\);[\s\S]*trial_ends_at = next_expiry\s+where user_id = target_order.user_id;/);
 });
 
+test('payment recovery requires the exact reviewed forward activation body', () => {
+  const guard = readFileSync('backend/supabase/migrations/20261228185500_payment_link_recovery.sql', 'utf8');
+  const expected = createHash('sha256').update(activation).digest('hex');
+  assert.ok(guard.includes("'" + expected + "'"));
+  assert.match(guard, /has_function_privilege\('service_role',p.oid,'EXECUTE'\)/);
+});
+
 // Execute the reviewed handlers, never a deployed service. The Redis stand-in
 // below models observable protocol responses; it does not execute/certify Lua,
 // gateway JWT verification, SQL/RLS or a provider's real acceptance/delivery.
@@ -1114,6 +1121,22 @@ test('payment order lookup is scoped to the freshly authenticated user', async (
   assert.deepEqual(await response.json(), { error: 'Payment order not found' });
 });
 
+test('payment-status distinguishes outstanding review from an applied grant for the owner', async () => {
+  for (const benefit of ['review_required', 'applied', 'refunded', 'credited', null]) {
+    const app = runtime({ network: call => {
+      if (call.url === serviceUrl + '/auth/v1/user') return json({ id: userId, email });
+      if (call.url === cacheUrl) return json({ result: [1, 1, 60] });
+      const url = new URL(call.url);
+      assert.equal(url.searchParams.get('user_id'), 'eq.' + userId);
+      assert.ok(url.searchParams.get('select').split(',').includes('benefit_status'));
+      return json([{ status: 'paid', benefit_status: benefit, plan_code: 'exam-30' }]);
+    } });
+    const result = await app.invoke('payment-status', { orderId }, { authorization: 'Bearer ' + token() });
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), { status: 'paid', benefitStatus: benefit, planCode: 'exam-30', entitlementExpiresAt: null });
+  }
+});
+
 test('billing rejects a mismatched Auth identity before accessing privileged order records', async () => {
   for (const name of ['payment-status', 'create-payment-link']) {
     const app = runtime({ network: () => json({ id: 'another-user', email }) });
@@ -1123,31 +1146,339 @@ test('billing rejects a mismatched Auth identity before accessing privileged ord
   }
 });
 
+const reference = 'by_' + orderId.replaceAll('-', '');
+const reservedOrder = {
+  id: orderId, user_id: userId, plan_code: 'exam-30', currency: 'INR', amount_paise: 14900,
+  status: 'created', provider_reference: reference, provider_link_id: null, fresh: true, duration_days: 30,
+};
+const issuedLink = {
+  id: 'plink_Synthetic', reference_id: reference, status: 'created', amount: 14900, amount_paid: 0,
+  currency: 'INR', accept_partial: false, expire_by: Math.floor(Date.now() / 1000) + 86400,
+  notes: { order_id: orderId, user_id: userId, plan_code: 'exam-30' }, short_url: 'https://rzp.io/i/fixture',
+};
+const binding = { id: orderId, link: issuedLink.id, status: 'link_created' };
+
+function checkoutFixture(reservation, respond) {
+  const app = runtime({ network: call => {
+    if (call.url === serviceUrl + '/auth/v1/user') return json({ id: userId, email });
+    if (call.url === cacheUrl) return json({ result: [1, 1, 60] });
+    if (call.url.endsWith('/rpc/reserve_payment_order')) return json(reservation);
+    return respond(new URL(call.url).pathname, call);
+  } });
+  const invoke = fields => app.invoke('create-payment-link', { planCode: 'exam-30', ...fields },
+    { authorization: 'Bearer ' + token() });
+  return { invoke, calls: app.calls };
+}
+
 test('the server controls hosted checkout amount and never accepts a client price override', async () => {
   const app = runtime({ network: call => {
     if (call.url === `${serviceUrl}/auth/v1/user`) return json({ id: userId, email });
     if (call.url === cacheUrl) return json({ result: [1, 1, 60] });
-    if (call.url === `${serviceUrl}/rest/v1/payment_orders`) {
+    if (call.url === `${serviceUrl}/rest/v1/rpc/reserve_payment_order`) {
       const body = JSON.parse(call.body);
-      assert.equal(body.amount_paise, 14_900);
-      assert.equal(body.duration_days, 30);
-      return json([{ id: orderId }], 201);
+      assert.equal(body.p_amount, 14_900);
+      assert.equal(body.p_days, 30);
+      return json(reservedOrder);
     }
     if (call.url === 'https://api.razorpay.com/v1/payment_links/') {
       const body = JSON.parse(call.body);
       assert.equal(body.amount, 14_900);
       assert.equal(body.currency, 'INR');
       assert.equal(body.notify.email, false);
-      return json({ id: 'synthetic-link', short_url: 'https://checkout.example.invalid/synthetic' }, 201);
+      return json(issuedLink, 201);
     }
-    assert.ok(call.url.startsWith(`${serviceUrl}/rest/v1/payment_orders?`));
-    return new Response(null, { status: 204 });
+    assert.equal(call.url, `${serviceUrl}/rest/v1/rpc/reconcile_payment_link`);
+    return json(binding);
   } });
   const response = await app.invoke('create-payment-link', { planCode: 'exam-30', amountPaise: 1, durationDays: 999 }, { authorization: `Bearer ${token()}` });
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.deepEqual(Object.keys(body).sort(), ['checkoutUrl', 'expiresAt', 'orderId', 'status']);
   assert.equal(body.status, 'link_created');
+});
+
+test('lost order write response requires exact read-back and never triggers cancellation', async () => {
+  const saved = { ...reservedOrder, status: 'link_created', provider_link_id: issuedLink.id, checkout_url: issuedLink.short_url };
+  for (const [row, expected] of [[saved, 200], [reservedOrder, 503], [{ ...saved, provider_link_id: 'plink_Other' }, 503]]) {
+    const fixture = checkoutFixture(reservedOrder, path => {
+      if (path === '/v1/payment_links/') return json(issuedLink);
+      if (path.endsWith('/reconcile_payment_link')) throw new Error('lost response');
+      return json([row]);
+    });
+    const result = await fixture.invoke();
+    assert.equal(result.status, expected);
+    assert.equal(Boolean((await result.json()).checkoutUrl), expected === 200);
+    const read = new URL(fixture.calls.at(-1).url);
+    assert.equal(read.pathname, '/rest/v1/payment_orders');
+    assert.equal(read.searchParams.get('user_id'), 'eq.' + userId);
+    assert.equal(fixture.calls.some(c => c.method === 'PATCH' || c.url.endsWith('/cancel')), false);
+  }
+});
+
+test('provider timeout, interrupted process and duplicate calls recover the original link', async () => {
+  for (const fresh of [true, false]) {
+    const fixture = checkoutFixture({ ...reservedOrder, fresh }, path => {
+      if (path === '/v1/payment_links/') throw new Error('lost provider acknowledgement');
+      if (path === '/v1/payment_links') return json({ payment_links: [issuedLink] });
+      if (path.endsWith('/reconcile_payment_link')) return json(binding);
+      throw new Error('unexpected operation');
+    });
+    const result = await fixture.invoke({ requestId: orderId });
+    assert.equal(result.status, 200);
+    assert.equal((await result.json()).checkoutUrl, issuedLink.short_url);
+    assert.equal(fixture.calls.filter(c => c.url.endsWith('/payment_links/')).length, Number(fresh));
+    assert.equal(fixture.calls.some(c => c.url.endsWith('?reference_id=' + reference)), true);
+  }
+});
+
+test('only an eligible abandoned reservation with a confirmed empty lookup retries the same reference', async () => {
+  for (const retry of [true, false]) {
+    const fixture = checkoutFixture({ ...reservedOrder, fresh: false, retry_create: retry }, path => {
+      if (path === '/v1/payment_links') return json({ payment_links: [] });
+      if (path === '/v1/payment_links/') return json(issuedLink);
+      return json(binding);
+    });
+    assert.equal((await fixture.invoke()).status, retry ? 200 : 503);
+    const posts = fixture.calls.filter(c => c.url.endsWith('/payment_links/'));
+    assert.deepEqual(posts.map(c => JSON.parse(c.body).reference_id), retry ? [reference] : []);
+  }
+});
+
+test('settled same-plan reload returns the verification ID without provider traffic or a second grant', async () => {
+  const settled = { ...reservedOrder, status: 'paid', fresh: false, provider_link_id: issuedLink.id };
+  for (const change of [{}, { id: 'invalid' }, { user_id: orderId }, { plan_code: 'exam-90' },
+    { duration_days: 90 }, { amount_paise: 1 }, { currency: 'USD' }, { provider_reference: 'wrong' }]) {
+    const fixture = checkoutFixture({ ...settled, ...change }, () => assert.fail());
+    const response = await fixture.invoke();
+    const body = await response.json();
+    if (!Object.keys(change).length) {
+      assert.equal(response.status, 409);
+      assert.deepEqual([body.code, body.orderId], ['PAYMENT_RECEIVED', orderId]);
+    } else {
+      assert.notEqual(body.code, 'PAYMENT_RECEIVED');
+      assert.equal(body.orderId, undefined);
+    }
+    assert.equal(body.checkoutUrl, undefined);
+    assert.deepEqual(fixture.calls.map(call => call.url), [serviceUrl + '/auth/v1/user', cacheUrl, serviceUrl + '/rest/v1/rpc/reserve_payment_order']);
+  }
+});
+
+test('explicit order recovery cannot switch orders or allocate a replacement after a lost reply', async () => {
+  for (const status of ['cancelled', 'expired', 'paid']) {
+    const fixture = checkoutFixture({ ...reservedOrder, fresh: false, status }, () => assert.fail());
+    const result = await fixture.invoke({ recoverOrderId: orderId });
+    const body = await result.json();
+    assert.equal(result.status, status === 'paid' ? 409 : 200);
+    assert.equal(body.orderId, orderId);
+    assert.equal(body.code ?? body.status, status === 'paid' ? 'PAYMENT_RECEIVED' : status);
+    assert.equal(fixture.calls.length, 3);
+    const rpc = JSON.parse(fixture.calls.at(-1).body);
+    assert.deepEqual([rpc.p_user, rpc.p_recover, rpc.p_cancel, rpc.p_key], [userId, orderId, null, null]);
+  }
+  for (const change of [{ fresh: true }, { id: userId }, { user_id: orderId }, { error: 'ORDER_NOT_FOUND' }]) {
+    const fixture = checkoutFixture({ ...reservedOrder, fresh: false, ...change }, () => assert.fail());
+    assert.equal((await fixture.invoke({ recoverOrderId: orderId })).status, 409);
+    assert.equal(fixture.calls.length, 3);
+  }
+  for (const fields of [{ cancelOrderId: orderId }, { requestId: orderId }, { recoverOrderId: null }]) {
+    const fixture = checkoutFixture(reservedOrder, () => assert.fail());
+    assert.equal((await fixture.invoke({ recoverOrderId: orderId, ...fields })).status, 400);
+    assert.equal(fixture.calls.length, 2);
+  }
+});
+
+test('paid checkout recovery and cancellation return the original verification ID without another provider POST', async () => {
+  for (const fields of [{}, { cancelOrderId: orderId }]) {
+    const fixture = checkoutFixture({ ...reservedOrder, fresh: false }, path => {
+      if (path === '/v1/payment_links') return json({ payment_links: [{ ...issuedLink, status: 'paid', amount_paid: issuedLink.amount }] });
+      if (path.endsWith('/reconcile_payment_link')) return json({ ...binding, status: 'paid' });
+      assert.fail('Unexpected request');
+    });
+    const response = await fixture.invoke(fields);
+    assert.equal(response.status, 409);
+    const body = await response.json();
+    assert.deepEqual([body.code, body.orderId, body.checkoutUrl], ['PAYMENT_RECEIVED', orderId, undefined]);
+    assert.deepEqual(fixture.calls.filter(c => c.url.includes('/v1/payment_links')).map(c => c.method ?? 'GET'), ['GET']);
+  }
+});
+
+test('unconfirmed cancellation keeps the order recoverable when the original provider link appears late', async () => {
+  let visible = false;
+  const fixture = checkoutFixture({ ...reservedOrder, fresh: false, retry_create: true }, path => {
+    if (path === '/v1/payment_links') return json({ payment_links: visible ? [issuedLink] : [] });
+    if (path.endsWith('/reconcile_payment_link')) return json(binding);
+    assert.fail('Unexpected request');
+  });
+  const cancel = await fixture.invoke({ cancelOrderId: orderId });
+  assert.equal(cancel.status, 503);
+  const body = await cancel.json();
+  assert.deepEqual([body.code, body.orderId], ['CHECKOUT_UNCONFIRMED', orderId]);
+  assert.equal(fixture.calls.some(c => c.url.endsWith('/reconcile_payment_link')), false);
+  visible = true;
+  const retry = await fixture.invoke({ recoverOrderId: orderId });
+  assert.equal(retry.status, 200);
+  const recovered = await retry.json();
+  assert.deepEqual([recovered.orderId, recovered.checkoutUrl], [orderId, issuedLink.short_url]);
+  const calls = fixture.calls.filter(c => c.url.includes('/v1/payment_links'));
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(c => (c.method ?? 'GET') === 'GET' && c.url.endsWith('?reference_id=' + reference)));
+});
+
+test('untrusted, inconsistent or ambiguous provider records cannot be handed out or cancelled', async () => {
+  for (const links of [[issuedLink, issuedLink], [{ ...issuedLink, notes: {} }], [{ ...issuedLink, amount: 1 }],
+    [{ ...issuedLink, currency: 'USD' }], [{ ...issuedLink, reference_id: 'other' }], null]) {
+    const fixture = checkoutFixture({ ...reservedOrder, fresh: false, retry_create: true }, () => json({ payment_links: links }));
+    assert.equal((await fixture.invoke({ cancelOrderId: orderId })).status, 503);
+    assert.equal(fixture.calls.at(-1).url.endsWith('?reference_id=' + reference), true);
+    assert.equal(fixture.calls.some(c => c.url.endsWith('/cancel') || c.url.endsWith('/reconcile_payment_link')), false);
+  }
+});
+
+test('plan switch discloses only the owner’s pending order and never creates a replacement on conflict', async () => {
+  const conflict = { ...reservedOrder, error: 'PENDING_CHECKOUT', duration_days: 30, fresh: false };
+  for (const change of [{}, { user_id: orderId }, { amount_paise: 1 }, { currency: 'USD' },
+    { duration_days: 90 }, { plan_code: 'institution' }, { id: 'invalid' }]) {
+    const fixture = checkoutFixture({ ...conflict, ...change }, () => assert.fail());
+    const response = await fixture.invoke({ planCode: 'exam-90' });
+    assert.equal(response.status, 409);
+    const body = await response.json();
+    assert.deepEqual(body.pendingOrder, Object.keys(change).length ? undefined : { orderId, planCode: 'exam-30' });
+    assert.equal(body.code, Object.keys(change).length ? 'CHECKOUT_CONFLICT' : 'PENDING_CHECKOUT');
+    assert.equal(body.user_id, undefined);
+    assert.equal(body.provider_reference, undefined);
+    assert.equal(fixture.calls.length, 3);
+  }
+});
+
+test('cancellation retries return the recorded result without provider traffic only for the matching order', async () => {
+  const saved = { ...reservedOrder, status: 'cancelled', fresh: false, provider_link_id: issuedLink.id };
+  for (const change of [{}, { user_id: orderId }, { id: userId }, { amount_paise: 1 },
+    { currency: 'USD' }, { plan_code: 'exam-90' }, { provider_reference: 'wrong' }, { status: 'paid' }]) {
+    const fixture = checkoutFixture({ ...saved, ...change }, () => assert.fail());
+    const response = await fixture.invoke({ cancelOrderId: orderId });
+    if (Object.keys(change).length) assert.notEqual(response.status, 200);
+    else {
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { orderId, status: 'cancelled' });
+    }
+    assert.equal(fixture.calls.length, 3);
+  }
+  const ordinary = checkoutFixture(saved, () => assert.fail());
+  assert.equal((await ordinary.invoke()).status, 409);
+});
+
+test('plan switch waits for recorded cancellation before a new checkout and tolerates a lost reply', async () => {
+  const nextId = '33333333-3333-4333-8333-333333333333';
+  const replacement = { ...reservedOrder, id: nextId, plan_code: 'exam-90', amount_paise: 34900, duration_days: 90,
+    provider_reference: 'by_' + nextId.replaceAll('-', '') };
+  let recorded = false;
+  let cancelled = false;
+  let creates = 0;
+  let cancels = 0;
+  const app = runtime({ network: call => {
+    if (call.url === serviceUrl + '/auth/v1/user') return json({ id: userId, email });
+    if (call.url === cacheUrl) return json({ result: [1, 1, 60] });
+    if (call.url.endsWith('/rpc/reserve_payment_order')) {
+      const args = JSON.parse(call.body);
+      assert.equal(args.p_user, userId);
+      if (args.p_cancel) {
+        assert.deepEqual([args.p_cancel, args.p_plan, args.p_amount], [orderId, 'exam-30', 14900]);
+        return json({ ...reservedOrder, fresh: false, status: recorded ? 'cancelled' : 'link_created' });
+      }
+      assert.deepEqual([args.p_plan, args.p_amount, args.p_days], ['exam-90', 34900, 90]);
+      return json(recorded ? replacement : { ...reservedOrder, error: 'PENDING_CHECKOUT', duration_days: 30 });
+    }
+    if (call.url.endsWith('?reference_id=' + reference)) {
+      return json({ payment_links: [{ ...issuedLink, status: cancelled ? 'cancelled' : 'created' }] });
+    }
+    if (call.url.endsWith('/plink_Synthetic/cancel')) {
+      cancels++;
+      cancelled = true;
+      return json({});
+    }
+    if (call.url.endsWith('/rpc/reconcile_payment_link')) {
+      const args = JSON.parse(call.body);
+      if (args.p_status === 'cancelled') {
+        assert.ok(cancelled);
+        recorded = true;
+        return json({ ...binding, status: 'cancelled' });
+      }
+      return json({ id: nextId, link: 'plink_Replacement', status: 'link_created' });
+    }
+    assert.equal(call.url, 'https://api.razorpay.com/v1/payment_links/');
+    assert.ok(recorded);
+    creates++;
+    const payload = JSON.parse(call.body);
+    return json({ ...issuedLink, ...payload, id: 'plink_Replacement' });
+  } });
+  const request = body => app.invoke('create-payment-link', body, { authorization: 'Bearer ' + token() });
+  const selected = { planCode: 'exam-90' };
+  const conflict = await request(selected);
+  assert.equal(conflict.status, 409);
+  const { pendingOrder } = await conflict.json();
+  const cancel = { planCode: pendingOrder.planCode, cancelOrderId: pendingOrder.orderId };
+  assert.equal((await request(cancel)).status, 200); // discard first response body
+  assert.deepEqual(await (await request(cancel)).json(), { orderId, status: 'cancelled' });
+  assert.deepEqual([cancels, creates], [1, 0]);
+  assert.equal((await (await request(selected)).json()).orderId, nextId);
+  assert.deepEqual([cancels, creates], [1, 1]);
+});
+
+test('cancellation is confirmed from provider state, even after transport loss', async () => {
+  for (const status of ['created', 'cancelled', 'expired', 'paid']) {
+    let attempts = 0;
+    const fixture = checkoutFixture({ ...reservedOrder, fresh: false }, path => {
+      if (path.endsWith('/cancel')) { attempts++; throw new Error('timeout'); }
+      if (path === '/v1/payment_links') return json({ payment_links: [attempts
+        ? { ...issuedLink, status, amount_paid: status === 'paid' ? 14900 : 0 } : issuedLink] });
+      return json({ ...binding, status });
+    });
+    const result = await fixture.invoke({ cancelOrderId: orderId });
+    assert.equal(attempts, 1);
+    assert.equal(result.status, { created: 503, cancelled: 200, expired: 200, paid: 409 }[status]);
+    const body = await result.json();
+    assert.equal(body.checkoutUrl, undefined);
+    if (result.status === 200) assert.deepEqual(body, { orderId, status });
+  }
+});
+
+test('permanent checkout guard blocks provider I/O and mismatched keys cannot cancel', async () => {
+  for (const code of ['ALREADY_PERMANENT_PRO', 'ALREADY_PERMANENT_INSTITUTION']) {
+    const denied = checkoutFixture({ error: code }, () => assert.fail());
+    const response = await denied.invoke();
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).code, code);
+    assert.deepEqual(denied.calls.map(c => c.url), [serviceUrl + '/auth/v1/user', cacheUrl, serviceUrl + '/rest/v1/rpc/reserve_payment_order']);
+  }
+  const fixture = checkoutFixture(reservedOrder, () => assert.fail());
+  assert.equal((await fixture.invoke({ requestId: orderId, cancelOrderId: orderId })).status, 400);
+  assert.deepEqual(fixture.calls.map(c => c.url), [serviceUrl + '/auth/v1/user', cacheUrl]);
+});
+
+test('signed webhook requires a matching paid settlement and retries an unconfirmed transaction', async () => {
+  for (const [change, expected] of [[{ currency: 'USD' }, 400], [{ amount_paid: 1 }, 400],
+    [{ status: 'created' }, 400], [{}, 500], [{}, 200]]) {
+    const entity = { ...issuedLink, status: 'paid', amount_paid: 14900, ...change };
+    const body = JSON.stringify({ event: 'payment_link.paid', payload: { payment_link: { entity } } });
+    const signature = createHmac('sha256', syntheticEnvironment.RAZORPAY_WEBHOOK_SECRET).update(body).digest('hex');
+    const app = runtime({ network: call => {
+      if (call.url.includes('payment_events?')) return json([{ provider_event_id: 'evt_fixture' }]);
+      if (expected === 500) throw new Error('lost commit acknowledgement');
+      return json({ ...binding, status: 'paid' });
+    } });
+    const response = await app.invoke('razorpay-webhook', body, { headers: {
+      'X-Razorpay-Signature': signature, 'X-Razorpay-Event-Id': 'evt_fixture',
+    } });
+    assert.equal(response.status, expected);
+    const settlements = app.calls.filter(c => c.url.endsWith('/rpc/reconcile_payment_link'));
+    assert.equal(settlements.length, expected === 400 ? 0 : 1);
+    if (settlements.length) {
+      const args = JSON.parse(settlements[0].body);
+      assert.equal(args.p_hash, createHash('sha256').update(body).digest('hex'));
+      assert.equal(args.p_event, 'evt_fixture');
+      assert.equal(args.p_paid, 14900);
+    }
+  }
 });
 
 test('browser catalogue and server purchase plans retain the same individual IDs and INR prices', () => {
@@ -1445,8 +1776,8 @@ test('billing and webhook transport deadlines return only safe failures without 
         if (pathname === fixture.path) return probe.stall(call, fixture.milliseconds);
         if (pathname === '/auth/v1/user') return json({ id: userId, email });
         if (call.url === cacheUrl) return json({ result: [1, 1, 60] });
-        if (pathname === '/rest/v1/payment_orders' && call.method === 'POST') return json([{ id: orderId }], 201);
-        if (pathname === '/rest/v1/payment_orders' && call.method === 'PATCH') return new Response(null, { status: 204 });
+        if (pathname === '/rest/v1/rpc/reserve_payment_order') return json(reservedOrder);
+        if (pathname === '/v1/payment_links') return json({ payment_links: [] });
         assert.fail('unexpected network operation');
       } });
       const response = await app.invoke(fixture.name, fixture.name === 'razorpay-webhook' ? webhookText : { orderId, planCode: 'exam-30' }, {
@@ -1454,6 +1785,7 @@ test('billing and webhook transport deadlines return only safe failures without 
         headers: { 'X-Razorpay-Signature': signature, 'X-Razorpay-Event-Id': 'synthetic-deadline-event' },
       });
       assert.equal(response.status, fixture.expected);
+      assert.ok(app.calls.some(call => new URL(call.url).pathname === fixture.path));
       assert.equal(JSON.stringify(await response.json()).includes('Synthetic'), false);
       assert.equal(app.calls.some(call => call.url.includes('/activate_paid_plan')), false);
     });

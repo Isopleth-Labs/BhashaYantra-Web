@@ -14,7 +14,9 @@
     "Arena room and Realtime authorization SQL was authored for this feature branch and tested in an isolated local Supabase project.",
     "Aegis local source review updated bounded request reading, CORS cache variance and OTP cache validation. Hosted source was not changed.",
     "V2 beta preparation added a server-configured single HTTPS origin and moved registration and translation input validation ahead of account-service calls.",
-    "A separate forward migration protects permanent Pro and Institution users and retains paid terms requiring manual resolution."
+    "A separate forward migration protects permanent Pro and Institution users and retains paid terms requiring manual resolution.",
+    "Payment recovery adds a forward migration and updates checkout, status and webhook handlers. Activation is a separate prerequisite. No hosted changes.",
+    "Forward reservation migration scopes pending-plan recovery to the authenticated owner and preserves the prior settlement migration."
   ],
   "files": [
     {
@@ -65,7 +67,7 @@
     {
       "path": "supabase/functions/create-payment-link/index.ts",
       "sourceSha256": "2ebad6d5fde1572def4c4d4618994e6567dac6c9712d69f4275a39e5ba485548",
-      "importedSha256": "077bd221862b31907c6d9a937dfacd430f619de800185c393a0171972ce70c6a"
+      "importedSha256": "64ec992f060e811b6a1d18ef5c0bc568fe1e0b5ebfb0f3b5bbd54459eb865d43"
     },
     {
       "path": "supabase/functions/email-health/index.ts",
@@ -85,12 +87,12 @@
     {
       "path": "supabase/functions/payment-status/index.ts",
       "sourceSha256": "2c6cdc8b8fd3029a887bcdcbfab9c4b2fc717020abcedf26374d7baf7ddde67f",
-      "importedSha256": "6857e3b32846217f18899f2db37ba8fc38f9b5a0f42a2f121d000c0969914e94"
+      "importedSha256": "b610eb0c1b70ef84c254a192f747e16aca6d83aa0f892a5d5b32d34e875b2e3b"
     },
     {
       "path": "supabase/functions/razorpay-webhook/index.ts",
       "sourceSha256": "3358a06af8e5e0f203460ef516ef0e4c6ef93f286c9ea56992b15248b4ae2c51",
-      "importedSha256": "4b84905d921ac1e7d2362cf5ab18caf6bacdeeda2f661f40fdf3896830209e6d"
+      "importedSha256": "05b481f0ed12ac090dfcc3bf3e8893200bf485fcd83a41bd00b79219d2764065"
     },
     {
       "path": "supabase/functions/register-device/index.ts",
@@ -216,6 +218,21 @@
       "path": "supabase/migrations/20261228183000_protect_permanent_entitlements.sql",
       "sourceSha256": null,
       "importedSha256": "6ba466cf17c7534f7dd5f63d34164c9a83a67c7527c735b98d86dde413a70014"
+    },
+    {
+      "path": "supabase/migrations/20261228185500_payment_link_recovery.sql",
+      "sourceSha256": null,
+      "importedSha256": "5e472ebc09bd1d4dfe91b0f1b65bab5823592b337d30b3c31e3a884a9aa9cdc3"
+    },
+    {
+      "path": "supabase/migrations/20261229170000_checkout_switch_recovery.sql",
+      "sourceSha256": null,
+      "importedSha256": "704ad8ce18bcbcbcba61a991d6a0144fc0557fc33a642984dce8344349089570"
+    },
+    {
+      "path": "supabase/migrations/20261229174000_checkout_order_recovery.sql",
+      "sourceSha256": null,
+      "importedSha256": "256aa0d67a541f2a205c6166f5e63b4c136c719d7c4816341a75dec003868475"
     },
     {
       "path": "supabase/migrations/meta/20260803092709_snapshot.json",
