@@ -141,6 +141,26 @@ test('checkout recovery in Chrome', async t => {
   };
   const applied = { status: 'paid', benefitStatus: 'applied', entitlementExpiresAt: '2030-01-01T00:00:00Z' };
 
+  await t.test('a late link for A stays private while B is signed in and verifies on return to A', async context => {
+    const { page, button, calls, leave, release } = await setup(context, [[200, link, true], [200, applied]]);
+    await leave();
+    await page.evaluate(() => window.switchAccount('fixture-b'));
+    await button('Reopen Plans').click();
+    await button('Open secure checkout').waitFor();
+    await release();
+    assert.equal(await button('Verify payment').count(), 0);
+    assert.equal(await page.getByRole('link', { name: 'Continue to secure checkout' }).count(), 0);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('bhashayantra:checkout:account:fixture-b')), null);
+    assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem('bhashayantra:checkout:account:fixture-a'))),
+      { orderId, planCode: 'exam-90' });
+    await page.evaluate(() => window.switchAccount('fixture-a'));
+    await button('Verify payment').click();
+    await page.getByText(/has been activated/).waitFor();
+    assert.deepEqual(calls(), [
+      ['create-payment-link', { planCode: 'exam-90' }], ['payment-status', { orderId }],
+    ]);
+  });
+
   await t.test('Buy Now continues once after device approval', async context => {
     const { child, calls } = await setup(context, [
       [200, { allowed: true, activeDevices: 1, allowedDevices: 1, newRegistration: false }], [409, received],
