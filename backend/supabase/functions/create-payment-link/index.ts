@@ -3,6 +3,7 @@ import { consumeRateLimit, rateLimitResponse, RateLimitUnavailableError } from "
 import { bearerToken, isAllowedOrigin, jsonResponse, jwtSubject, optionsResponse, readJsonObject, requestBodyFailure } from "../_shared/security.ts";
 
 const links = "https://api.razorpay.com/v1/payment_links";
+const creationEnabled = () => Deno.env.get("RAZORPAY_CHECKOUT_CREATION_ENABLED") === "true";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 type Link = {
@@ -59,16 +60,36 @@ Deno.serve(async (request) => {
 
     const key = body.requestId;
     const cancel = body.cancelOrderId;
-    const recover = body.recoverOrderId;
+    let recover = body.recoverOrderId;
     const identifiers = [key, cancel, recover].filter(value => value !== undefined);
     if (identifiers.length > 1 || identifiers.some(value => typeof value !== "string" || !uuid.test(value))) {
       return jsonResponse(request, { error: "Invalid checkout request" }, 400);
     }
     const headers = serviceHeaders(environment.serviceRoleKey);
-    const reservation = await checkedJson(environment.restUrl + "/rpc/reserve_payment_order", {
+    const allowCreation = creationEnabled();
+    let pendingConflict;
+    if (!allowCreation && !cancel && !recover) {
+      // A bare reservation can INSERT. Resolve lost replies read-only, then pin
+      // the RPC to the existing order so a concurrent close cannot reserve another.
+      const recent = new Date(Date.now() - 10 * 60_000).toISOString();
+      const filter = key ? "checkout_key=eq." + key :
+        "or=(status.in.(created,link_created),and(status.eq.failed,provider_link_id.is.null),and(status.eq.paid,paid_at.gt." + recent + "))";
+      const rows = await checkedJson(environment.restUrl +
+        "/payment_orders?select=id,user_id,plan_code,status,amount_paise,duration_days,currency&user_id=eq." +
+        encodeURIComponent(subject) + "&" + filter + "&order=created_at.desc&limit=1", { headers });
+      const row = Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
+      if (row?.user_id !== subject || typeof row.id !== "string" || !uuid.test(row.id)) {
+        return jsonResponse(request, { error: "New checkouts are paused", code: "CHECKOUT_DISABLED" }, 503);
+      }
+      if (!key && row.plan_code !== planId && ["created", "link_created", "failed"].includes(row.status)) {
+        pendingConflict = { ...row, error: "PENDING_CHECKOUT" };
+      }
+      recover = row.id;
+    }
+    const reservation = pendingConflict ?? await checkedJson(environment.restUrl + "/rpc/reserve_payment_order", {
       method: "POST", headers,
       body: JSON.stringify({ p_user: subject, p_plan: planId, p_amount: plan.amountPaise,
-        p_days: plan.durationDays, p_key: key ?? null, p_cancel: cancel ?? null, p_recover: recover ?? null }),
+        p_days: plan.durationDays, p_key: recover ? null : key ?? null, p_cancel: cancel ?? null, p_recover: recover ?? null }),
     });
     if (reservation?.error === "ALREADY_PERMANENT_PRO" || reservation?.error === "ALREADY_PERMANENT_INSTITUTION") {
       return jsonResponse(request, { error: "Permanent access is already active", code: reservation.error }, 409);
@@ -144,6 +165,8 @@ Deno.serve(async (request) => {
     let link = reservation.fresh === true && !cancel ? null : await lookup();
     if (!link && !cancel && !reservation.provider_link_id && reservation.provider_reference === reference &&
         (reservation.fresh === true || reservation.retry_create === true)) {
+      // Recovery may find an issued link, but a retry POST is still new issuance.
+      if (!allowCreation || !creationEnabled()) throw new Error("Creation paused");
       try {
         link = await checkedJson(links + "/", {
           method: "POST", headers: providerHeaders,
