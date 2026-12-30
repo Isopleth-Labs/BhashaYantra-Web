@@ -1,9 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useSyncExternalStore } from 'react';
-import { ArrowRight, ArrowUpRight, EnvelopeSimple } from '@phosphor-icons/react';
-import { productPlans, supportEmail } from '../site-data';
+import { useSyncExternalStore, type MouseEvent } from 'react';
+import { ArrowRight, ArrowUpRight, LockKey } from '@phosphor-icons/react';
+import { productPlans } from '../site-data';
 import styles from './buy-page.module.css';
 
 const defaultPlan = 'exam-pass-90';
@@ -28,10 +28,21 @@ function selectPlan(id: string) {
   window.dispatchEvent(new Event('hashchange'));
 }
 
-function purchaseHref(name: string, price: string, period: string) {
-  const subject = `Buy BhashaYantra ${name} - ${price}`;
-  const body = `Hello Isopleth Labs,\n\nI want to purchase BhashaYantra ${name} (${price} for ${period}) for one registered device.\n\nPlease send the secure Razorpay payment link and activation instructions.\n\nName:\nAccount email:\n`;
-  return `mailto:${supportEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+function buyNow(event: MouseEvent<HTMLAnchorElement>, plan: (typeof productPlans)[number]['id']) {
+  if (!event.isTrusted || event.defaultPrevented || event.button !== 0 ||
+      event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  // Native navigation loads the Workstation document and its own CSP.
+  const link = event.currentTarget;
+  link.hash = `plan=${plan}`;
+  try {
+    // Only this tab can continue a recent click through sign-in. A plain
+    // bookmark or unavailable storage leaves checkout as a manual action.
+    const nonce = crypto.randomUUID();
+    sessionStorage.setItem('bhashayantra:buy-now', JSON.stringify({ plan, nonce, created: Date.now() }));
+    link.hash += `&buy=${nonce}`;
+  } catch {
+    // Keep the selected plan even when private browsing restricts storage.
+  }
 }
 
 export function PurchaseChooser() {
@@ -73,8 +84,8 @@ export function PurchaseChooser() {
             </dl>
           </div>
         </div>
-        <a className={styles.requestLink} href={purchaseHref(selected.name, selected.price, selected.period)}>Request payment link <ArrowRight size={20} aria-hidden="true" /></a>
-        <p className={styles.requestHint}><EnvelopeSimple size={16} aria-hidden="true" />Opens an email to Isopleth Labs</p>
+        <a className={styles.requestLink} href={`/workspace#plan=${selected.id}`} onClick={event => buyNow(event, selected.id)}>Buy Now <ArrowRight size={20} aria-hidden="true" /></a>
+        <p className={styles.requestHint}><LockKey size={16} aria-hidden="true" />Secure Razorpay checkout after sign-in</p>
         <Link href="/support" className={styles.supportLink}>Need help choosing? <ArrowUpRight size={16} aria-hidden="true" /></Link>
       </aside>
     </section>
