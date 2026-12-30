@@ -1424,6 +1424,58 @@ test('plan switch waits for recorded cancellation before a new checkout and tole
   assert.deepEqual([cancels, creates], [1, 1]);
 });
 
+test('cancellation acknowledges an exact webhook commit when provider read-back lags or fails', async () => {
+  const pending = { ...reservedOrder, fresh: false, status: 'link_created', provider_link_id: issuedLink.id };
+  const committed = { ...pending, status: 'cancelled', checkout_url: null };
+  for (const [lookup, row, expected] of [
+    ['stale', committed, 200], ['timeout', committed, 200], ['empty', committed, 200],
+    ['stale', pending, 503], ['timeout', null, 503], ['empty', { ...committed, status: 'paid' }, 503],
+    ['stale', { ...committed, provider_link_id: 'plink_Other' }, 503],
+    ['stale', { ...committed, provider_reference: 'other' }, 503],
+    ['stale', { ...committed, checkout_url: issuedLink.short_url }, 503],
+  ]) {
+    let cancelled = false;
+    const fixture = checkoutFixture(pending, path => {
+      if (path === '/v1/payment_links/' + issuedLink.id + '/cancel') {
+        cancelled = true; // webhook commits before checkout can observe the provider's new status
+        throw new Error('lost acknowledgement');
+      }
+      if (path === '/v1/payment_links') {
+        if (cancelled && lookup === 'timeout') throw new Error('lookup timeout');
+        return json({ payment_links: cancelled && lookup === 'empty' ? [] : [issuedLink] });
+      }
+      if (path === '/rest/v1/payment_orders' && cancelled) return json(row ? [row] : []);
+      throw new Error('unexpected action');
+    });
+    const result = await fixture.invoke({ cancelOrderId: orderId });
+    const body = await result.json();
+    assert.equal(result.status, expected, lookup);
+    if (expected === 200) assert.deepEqual(body, { orderId, status: 'cancelled' });
+    else assert.equal(body.code, 'CHECKOUT_UNCONFIRMED');
+    const read = new URL(fixture.calls.at(-1).url);
+    assert.equal(read.pathname, '/rest/v1/payment_orders');
+    assert.equal(read.searchParams.get('id'), 'eq.' + orderId);
+    assert.equal(read.searchParams.get('user_id'), 'eq.' + userId);
+    assert.deepEqual(fixture.calls.filter(c => c.url.includes('razorpay.com') || c.url.includes('/rest/v1/'))
+      .map(c => new URL(c.url).pathname), ['/rest/v1/rpc/reserve_payment_order', '/v1/payment_links',
+        '/v1/payment_links/' + issuedLink.id + '/cancel', '/v1/payment_links', '/rest/v1/payment_orders']);
+  }
+});
+
+test('conflicting cancellation lookups cannot fall back to a stored acknowledgement', async () => {
+  for (const links of [[issuedLink, issuedLink], [{ ...issuedLink, id: 'plink_Other' }], [{ ...issuedLink, amount: 1 }]]) {
+    let cancelled = false;
+    const fixture = checkoutFixture({ ...reservedOrder, fresh: false }, path => {
+      if (path.endsWith('/cancel')) { cancelled = true; return json({}); }
+      return json({ payment_links: cancelled ? links : [issuedLink] });
+    });
+    const response = await fixture.invoke({ cancelOrderId: orderId });
+    assert.equal(response.status, 503);
+    assert.equal(cancelled, true);
+    assert.equal(fixture.calls.some(c => c.url.includes('/payment_orders?')), false);
+  }
+});
+
 test('cancellation is confirmed from provider state, even after transport loss', async () => {
   for (const status of ['created', 'cancelled', 'expired', 'paid']) {
     let attempts = 0;
