@@ -110,6 +110,30 @@ step retry_cancel {
   select public.reserve_payment_order(user_id,'exam-30',14900,30,null,id)
     ->>'status'='cancelled' as recorded from public.payment_orders;
 }
+step recover_closed {
+  select public.reserve_payment_order(user_id,plan_code,amount_paise,duration_days,null,null,id)
+    ->>'status'=status as terminal_replay from public.payment_orders;
+}
+step expire_link {
+  select public.reconcile_payment_link(provider_reference,'plink_Fixture','expired',14900,'INR',0,
+    jsonb_build_object('order_id',id,'user_id',user_id,'plan_code',plan_code),null,null,null)
+    ->>'status'='expired' as closed from public.payment_orders;
+}
+step scoped_retry {
+  select public.reserve_payment_order(user_id,plan_code,amount_paise,duration_days,null,null,id)
+    @> jsonb_build_object('id',id,'fresh',false,'status','created') as same_order from public.payment_orders;
+  select public.reserve_payment_order(user_id,'exam-90',34900,90,null,null,id)
+    ->>'error'='CHECKOUT_CONFLICT' as wrong_plan from public.payment_orders;
+  select public.reserve_payment_order(user_id,plan_code,amount_paise,duration_days,null,null,
+    'ba130000-0000-4000-8000-000000000098')->>'error'='ORDER_NOT_FOUND' as missing_order from public.payment_orders;
+}
+step verify_reload {
+  select public.fixture_reserve() @> jsonb_build_object('id',id,'status','paid','fresh',false,
+    'user_id',user_id,'duration_days',30) as settled_replay from public.payment_orders;
+  select public.reserve_payment_order(user_id,'exam-90',34900,90,null,null,null)
+    ->>'error'='CHECKOUT_CONFLICT' as other_plan from public.payment_orders;
+}
+step only_original { select count(*)=1 as no_replacement from public.payment_orders; }
 step check_switch {
   select count(*)=2 and count(*) filter(where plan_code='exam-30' and status='cancelled')=1
     and count(*) filter(where plan_code='exam-90' and status='created' and amount_paise=34900)=1
@@ -155,3 +179,6 @@ permutation orphan verify_orphan wrong_owner begin_tx legacy_paid other_event re
 permutation reserve late_pro begin_tx settle other_event release check_outstanding
 permutation reserve late_institution begin_tx settle other_event release check_outstanding check_tier
 permutation reserve plan_conflict deny_foreign_cancel deny_changed_plan begin_tx confirm_cancel retry_cancel replace_order release check_switch
+permutation reserve scoped_retry confirm_cancel retry_cancel recover_closed only_original
+permutation reserve expire_link recover_closed only_original
+permutation reserve begin_tx settle retry_event release verify_reload recover_closed check_grant

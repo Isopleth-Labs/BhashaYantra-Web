@@ -1149,7 +1149,7 @@ test('billing rejects a mismatched Auth identity before accessing privileged ord
 const reference = 'by_' + orderId.replaceAll('-', '');
 const reservedOrder = {
   id: orderId, user_id: userId, plan_code: 'exam-30', currency: 'INR', amount_paise: 14900,
-  status: 'created', provider_reference: reference, provider_link_id: null, fresh: true,
+  status: 'created', provider_reference: reference, provider_link_id: null, fresh: true, duration_days: 30,
 };
 const issuedLink = {
   id: 'plink_Synthetic', reference_id: reference, status: 'created', amount: 14900, amount_paid: 0,
@@ -1244,6 +1244,49 @@ test('only an eligible abandoned reservation with a confirmed empty lookup retri
   }
 });
 
+test('settled same-plan reload returns the verification ID without provider traffic or a second grant', async () => {
+  const settled = { ...reservedOrder, status: 'paid', fresh: false, provider_link_id: issuedLink.id };
+  for (const change of [{}, { id: 'invalid' }, { user_id: orderId }, { plan_code: 'exam-90' },
+    { duration_days: 90 }, { amount_paise: 1 }, { currency: 'USD' }, { provider_reference: 'wrong' }]) {
+    const fixture = checkoutFixture({ ...settled, ...change }, () => assert.fail());
+    const response = await fixture.invoke();
+    const body = await response.json();
+    if (!Object.keys(change).length) {
+      assert.equal(response.status, 409);
+      assert.deepEqual([body.code, body.orderId], ['PAYMENT_RECEIVED', orderId]);
+    } else {
+      assert.notEqual(body.code, 'PAYMENT_RECEIVED');
+      assert.equal(body.orderId, undefined);
+    }
+    assert.equal(body.checkoutUrl, undefined);
+    assert.deepEqual(fixture.calls.map(call => call.url), [serviceUrl + '/auth/v1/user', cacheUrl, serviceUrl + '/rest/v1/rpc/reserve_payment_order']);
+  }
+});
+
+test('explicit order recovery cannot switch orders or allocate a replacement after a lost reply', async () => {
+  for (const status of ['cancelled', 'expired', 'paid']) {
+    const fixture = checkoutFixture({ ...reservedOrder, fresh: false, status }, () => assert.fail());
+    const result = await fixture.invoke({ recoverOrderId: orderId });
+    const body = await result.json();
+    assert.equal(result.status, status === 'paid' ? 409 : 200);
+    assert.equal(body.orderId, orderId);
+    assert.equal(body.code ?? body.status, status === 'paid' ? 'PAYMENT_RECEIVED' : status);
+    assert.equal(fixture.calls.length, 3);
+    const rpc = JSON.parse(fixture.calls.at(-1).body);
+    assert.deepEqual([rpc.p_user, rpc.p_recover, rpc.p_cancel, rpc.p_key], [userId, orderId, null, null]);
+  }
+  for (const change of [{ fresh: true }, { id: userId }, { user_id: orderId }, { error: 'ORDER_NOT_FOUND' }]) {
+    const fixture = checkoutFixture({ ...reservedOrder, fresh: false, ...change }, () => assert.fail());
+    assert.equal((await fixture.invoke({ recoverOrderId: orderId })).status, 409);
+    assert.equal(fixture.calls.length, 3);
+  }
+  for (const fields of [{ cancelOrderId: orderId }, { requestId: orderId }, { recoverOrderId: null }]) {
+    const fixture = checkoutFixture(reservedOrder, () => assert.fail());
+    assert.equal((await fixture.invoke({ recoverOrderId: orderId, ...fields })).status, 400);
+    assert.equal(fixture.calls.length, 2);
+  }
+});
+
 test('paid checkout recovery and cancellation return the original verification ID without another provider POST', async () => {
   for (const fields of [{}, { cancelOrderId: orderId }]) {
     const fixture = checkoutFixture({ ...reservedOrder, fresh: false }, path => {
@@ -1272,7 +1315,7 @@ test('unconfirmed cancellation keeps the order recoverable when the original pro
   assert.deepEqual([body.code, body.orderId], ['CHECKOUT_UNCONFIRMED', orderId]);
   assert.equal(fixture.calls.some(c => c.url.endsWith('/reconcile_payment_link')), false);
   visible = true;
-  const retry = await fixture.invoke();
+  const retry = await fixture.invoke({ recoverOrderId: orderId });
   assert.equal(retry.status, 200);
   const recovered = await retry.json();
   assert.deepEqual([recovered.orderId, recovered.checkoutUrl], [orderId, issuedLink.short_url]);
@@ -1326,7 +1369,7 @@ test('cancellation retries return the recorded result without provider traffic o
 
 test('plan switch waits for recorded cancellation before a new checkout and tolerates a lost reply', async () => {
   const nextId = '33333333-3333-4333-8333-333333333333';
-  const replacement = { ...reservedOrder, id: nextId, plan_code: 'exam-90', amount_paise: 34900,
+  const replacement = { ...reservedOrder, id: nextId, plan_code: 'exam-90', amount_paise: 34900, duration_days: 90,
     provider_reference: 'by_' + nextId.replaceAll('-', '') };
   let recorded = false;
   let cancelled = false;

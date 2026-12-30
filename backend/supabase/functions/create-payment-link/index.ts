@@ -59,21 +59,22 @@ Deno.serve(async (request) => {
 
     const key = body.requestId;
     const cancel = body.cancelOrderId;
-    if ((key !== undefined && (typeof key !== "string" || !uuid.test(key))) ||
-        (cancel !== undefined && (typeof cancel !== "string" || !uuid.test(cancel) || key !== undefined))) {
+    const recover = body.recoverOrderId;
+    const identifiers = [key, cancel, recover].filter(value => value !== undefined);
+    if (identifiers.length > 1 || identifiers.some(value => typeof value !== "string" || !uuid.test(value))) {
       return jsonResponse(request, { error: "Invalid checkout request" }, 400);
     }
     const headers = serviceHeaders(environment.serviceRoleKey);
     const reservation = await checkedJson(environment.restUrl + "/rpc/reserve_payment_order", {
       method: "POST", headers,
       body: JSON.stringify({ p_user: subject, p_plan: planId, p_amount: plan.amountPaise,
-        p_days: plan.durationDays, p_key: key ?? null, p_cancel: cancel ?? null }),
+        p_days: plan.durationDays, p_key: key ?? null, p_cancel: cancel ?? null, p_recover: recover ?? null }),
     });
     if (reservation?.error === "ALREADY_PERMANENT_PRO" || reservation?.error === "ALREADY_PERMANENT_INSTITUTION") {
       return jsonResponse(request, { error: "Permanent access is already active", code: reservation.error }, 409);
     }
     const pendingPlan: unknown = reservation?.plan_code;
-    if (reservation?.error === "PENDING_CHECKOUT" && !cancel && !key && reservation.user_id === subject &&
+    if (reservation?.error === "PENDING_CHECKOUT" && !identifiers.length && reservation.user_id === subject &&
         typeof reservation.id === "string" && uuid.test(reservation.id) &&
         isPurchasePlanId(pendingPlan) && pendingPlan !== planId) {
       const pending = PURCHASE_PLANS[pendingPlan];
@@ -83,21 +84,25 @@ Deno.serve(async (request) => {
           pendingOrder: { orderId: reservation.id, planCode: pendingPlan } }, 409);
       }
     }
-    if (reservation?.error || reservation?.plan_code !== planId ||
-        (cancel && (reservation.user_id !== subject || cancel !== reservation.id)) ||
-        reservation.status === "paid" || (!cancel && ["cancelled", "expired"].includes(reservation.status))) {
+    const target = cancel ?? recover;
+    if (reservation?.error || reservation?.plan_code !== planId || reservation.user_id !== subject ||
+        (target && (target !== reservation.id || reservation.fresh !== false)) ||
+        (!target && ["cancelled", "expired"].includes(reservation.status))) {
       return jsonResponse(request, { error: "Checkout unavailable", code: "CHECKOUT_CONFLICT" }, 409);
     }
     if (typeof reservation.id !== "string" || !uuid.test(reservation.id) ||
-        reservation.amount_paise !== plan.amountPaise ||
+        reservation.amount_paise !== plan.amountPaise || reservation.duration_days !== plan.durationDays ||
         reservation.currency !== "INR") throw new Error("Invalid order");
-    orderId = reservation.id;
-    const reference = "by_" + orderId.replaceAll("-", "");
+    const reference = "by_" + reservation.id.replaceAll("-", "");
     if (reservation.provider_reference !== null && reservation.provider_reference !== reference) {
       throw new Error("Invalid reference");
     }
+    orderId = reservation.id;
     // The owner-scoped reservation is authoritative if the previous reply was lost.
-    if (cancel && (reservation.status === "cancelled" || reservation.status === "expired")) {
+    if (reservation.status === "paid") {
+      return jsonResponse(request, { error: "Check payment status", code: "PAYMENT_RECEIVED", orderId }, 409);
+    }
+    if (target && (reservation.status === "cancelled" || reservation.status === "expired")) {
       return jsonResponse(request, { orderId, status: reservation.status });
     }
 
@@ -177,7 +182,7 @@ Deno.serve(async (request) => {
       if (row?.id !== orderId || row.provider_reference !== reference || row.provider_link_id !== link.id ||
           row.status !== expected || row.checkout_url !== url) throw new Error("Unconfirmed binding");
     }
-    if (cancel && (link.status === "cancelled" || link.status === "expired")) {
+    if (target && (link.status === "cancelled" || link.status === "expired")) {
       return jsonResponse(request, { orderId, status: link.status });
     }
     if (link.status !== "created") return jsonResponse(request, { error: "Checkout closed", orderId, status: link.status }, 409);
