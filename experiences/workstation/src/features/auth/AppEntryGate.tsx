@@ -11,6 +11,7 @@ import { registerCurrentDevice } from "@/data/supabase/device-licensing";
 import type { AccountWorkspaceRole } from "@/domain/accounts/account-workspaces";
 import { WorkspaceLoginPanel } from "@/features/settings/WorkspaceLoginPanel";
 import { useWorkspaceAuth } from "@/features/settings/useWorkspaceAuth";
+import { websitePlan } from "@/features/billing/website-plan";
 import { BhashaYantraSplash } from "@/features/auth/BhashaYantraSplash";
 import "@/features/auth/AppEntryGate.css";
 import "@/features/auth/SignInScreen.css";
@@ -47,11 +48,11 @@ function BrandSplash({ status = "Initializing typing workspace", exiting = false
 
 function AccessEnded() {
   const auth = useWorkspaceAuth();
-  const [showPricing, setShowPricing] = useState(false);
   const suspended = auth.identity?.status === "suspended";
+  const [showPricing, setShowPricing] = useState(() => !suspended && !!websitePlan());
 
-  if (showPricing) {
-    return <Suspense fallback={<p role="status">Opening plans…</p>}><PricingWorkspace onBack={() => setShowPricing(false)} /></Suspense>;
+  if (showPricing && !suspended) {
+    return <Suspense fallback={<p role="status">Opening plans…</p>}><PricingWorkspace deviceVerified={false} onBack={() => setShowPricing(false)} /></Suspense>;
   }
 
   return (
@@ -61,7 +62,7 @@ function AccessEnded() {
         <h1>{suspended ? "Account access is suspended" : "Your free trial has ended"}</h1>
         <p>Your account and progress stay safe. Choose a plan to continue using the complete workspace.</p>
         <div className="entry-access-actions">
-          <Button onClick={() => setShowPricing(true)}><Sparkles /> Buy Pro</Button>
+          {!suspended && <Button onClick={() => setShowPricing(true)}><Sparkles /> Buy Pro</Button>}
           <Button variant="outline" onClick={() => void auth.signOut()}><LogOut /> Log out</Button>
           <a href="/" target="_top">Back to website</a>
         </div>

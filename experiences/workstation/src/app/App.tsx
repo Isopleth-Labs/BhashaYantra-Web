@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
+import { websitePlan } from "@/features/billing/website-plan";
 import "@/styles/workspace-chrome.css";
 import "@/styles/workspace-tools.css";
 import "@/styles/mobile-workstation.css";
@@ -145,7 +146,7 @@ export default function App() {
     return stored === "mangal" || stored === "nirmala-ui" ? stored : "noto-devanagari";
   });
   const [outputMode, setOutputMode] = useState<TypingOutputMode>(() => localStorage.getItem("bhashayantra-typing-layout") !== "english-qwerty" && localStorage.getItem("bhashayantra-output-mode") === "legacy" ? "legacy" : "unicode");
-  const [activeNav, setActiveNav] = useState<NavId>("start");
+  const [activeNav, setActiveNav] = useState<NavId>(() => websitePlan() ? "pricing" : "start");
   const [practiceTool, setPracticeTool] = useState<"academy" | "words" | "paragraphs">("academy");
   const [testTool, setTestTool] = useState<"exam" | "test">("exam");
   const [officeStart, setOfficeStart] = useState<OfficeStart>();
@@ -370,8 +371,8 @@ export default function App() {
           </motion.nav></SelectionGroup>
           <section className="pro-card" aria-label="BhashaYantra Pro">
             <div className="pro-title"><ShieldCheck aria-hidden="true" /><span>BhashaYantra Pro</span></div>
-            <p>Type and practise in this browser. Compare desktop plans for Windows integration.</p>
-            <button type="button" onClick={() => setActiveNav("pricing")}>Desktop plans <ChevronRight aria-hidden="true" /></button>
+            <p>Type and practise in this browser. Compare individual Workstation plans.</p>
+            <button type="button" onClick={() => setActiveNav("pricing")}>Workstation plans <ChevronRight aria-hidden="true" /></button>
           </section>
         </aside>
 
@@ -449,7 +450,7 @@ export default function App() {
               onResetPreferences={resetPreferences}
             />
           ) : (
-            <PricingWorkspace onBack={() => setActiveNav("settings")} />
+            <PricingWorkspace deviceVerified onBack={() => setActiveNav("settings")} />
           )}
           </Suspense>
           </WorkspaceToolBoundary>

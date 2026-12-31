@@ -39,7 +39,7 @@ export const DEVELOPMENT_PLAN_CATALOG: readonly PlanCatalogItem[] = [
     name: "Individual Pro",
     description: "The complete BhashaYantra workstation for regular professional use.",
     priceLabel: "₹799",
-    cadence: "12 months · annual",
+    cadence: "365 days · one-time",
     badge: "Best value",
     devicePolicy: "1 registered device",
     accountPolicy: "1 named individual",

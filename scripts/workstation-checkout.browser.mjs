@@ -11,7 +11,7 @@ const conflict = { code: 'PENDING_CHECKOUT', pendingOrder: { planCode: 'exam-30'
 const received = { code: 'PAYMENT_RECEIVED', orderId };
 const uncertain = { code: 'CHECKOUT_UNCONFIRMED', orderId };
 
-// Bundle only the real pricing component with a synthetic authenticated adapter.
+// Bundle the real entry gate and pricing component with synthetic auth and devices.
 // No Supabase configuration, device state, provider account or server is used.
 async function bundle() {
   const root = path.resolve('experiences/workstation');
@@ -28,14 +28,22 @@ async function bundle() {
         if (normalizePath(id) === entry) return `
           import { createRoot } from 'react-dom/client';
           import { setAccountStorageScope } from '@/data/browser-storage';
+          import { AppEntryGate } from '@/features/auth/AppEntryGate';
           import { PricingWorkspace } from '@/features/billing/PricingWorkspace';
           window.switchAccount = id => { window.sessionOwner = id; setAccountStorageScope(id); };
           window.switchAccount('fixture-a');
           const root = createRoot(document.getElementById('root'));
           const back = () => root.render(<button onClick={showPlans}>Reopen Plans</button>);
-          function showPlans() { root.render(<PricingWorkspace onBack={back} />); }
+          function showPlans() {
+            const plans = <PricingWorkspace deviceVerified onBack={back} />;
+            root.render(window.identity ? <AppEntryGate>{plans}</AppEntryGate> : plans);
+          }
           showPlans();
         `;
+        if (id.endsWith('/features/settings/useWorkspaceAuth.tsx')) return 'export const useWorkspaceAuth = () => ({ identity: window.identity });';
+        if (id.endsWith('/features/settings/WorkspaceLoginPanel.tsx')) return 'export const WorkspaceLoginPanel = () => null;';
+        if (id.endsWith('/features/auth/BhashaYantraSplash.tsx')) return 'export const BhashaYantraSplash = () => null;';
+        if (id.endsWith('.webp')) return 'export default "";';
         if (id.endsWith('/data/supabase/client.ts')) return `
           export const isSupabaseConfigured = true;
           const session = () => ({ data: { session: { user: { id: window.sessionOwner } } }, error: null });
@@ -60,7 +68,7 @@ test('checkout recovery in Chrome', async t => {
   const script = await bundle();
   const browser = await chromium.launch({ channel: 'chrome' });
   t.after(() => browser.close());
-  async function setup(context, responses) {
+  async function setup(context, responses, identity) {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
     let requests = 0;
     context.after(async () => { await page.close(); assert.equal(requests, 0); });
@@ -88,6 +96,25 @@ test('checkout recovery in Chrome', async t => {
       };
     });
     await page.goto(origin);
+    if (identity) {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.evaluate(async () => {
+        const nonce = crypto.randomUUID();
+        sessionStorage.setItem('bhashayantra:buy-now', JSON.stringify({ nonce, plan: 'exam-pass-30', created: Date.now() }));
+        history.replaceState(null, '', '/workspace#plan=exam-pass-30&buy=' + nonce);
+        const frame = document.createElement('iframe');
+        frame.name = 'workstation';
+        frame.src = '/';
+        await new Promise(resolve => {
+          frame.onload = resolve;
+          document.body.append(frame);
+        });
+      });
+      const child = page.frame({ name: 'workstation' });
+      await child.evaluate(value => { window.identity = value; }, identity);
+      await child.addScriptTag({ content: script });
+      return { page, child, calls: () => history };
+    }
     await page.addScriptTag({ content: script });
     const button = name => page.getByRole('button', { name, exact: true });
     await button('Open secure checkout').click();
@@ -108,8 +135,66 @@ test('checkout recovery in Chrome', async t => {
   }
 
   const otherId = '33333333-3333-4333-8333-333333333333';
-  const link = { orderId, status: 'link_created', checkoutUrl: 'https://rzp.io/i/fixture' };
+  const link = {
+    orderId, status: 'link_created', checkoutUrl: 'https://rzp.io/i/fixture',
+    expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+  };
   const applied = { status: 'paid', benefitStatus: 'applied', entitlementExpiresAt: '2030-01-01T00:00:00Z' };
+
+  await t.test('a late link for A stays private while B is signed in and verifies on return to A', async context => {
+    const { page, button, calls, leave, release } = await setup(context, [[200, link, true], [200, applied]]);
+    await leave();
+    await page.evaluate(() => window.switchAccount('fixture-b'));
+    await button('Reopen Plans').click();
+    await button('Open secure checkout').waitFor();
+    await release();
+    assert.equal(await button('Verify payment').count(), 0);
+    assert.equal(await page.getByRole('link', { name: 'Continue to secure checkout' }).count(), 0);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('bhashayantra:checkout:account:fixture-b')), null);
+    assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem('bhashayantra:checkout:account:fixture-a'))),
+      { orderId, planCode: 'exam-90' });
+    await page.evaluate(() => window.switchAccount('fixture-a'));
+    await button('Verify payment').click();
+    await page.getByText(/has been activated/).waitFor();
+    assert.deepEqual(calls(), [
+      ['create-payment-link', { planCode: 'exam-90' }], ['payment-status', { orderId }],
+    ]);
+  });
+
+  await t.test('Buy Now continues once after device approval', async context => {
+    const { child, calls } = await setup(context, [
+      [200, { allowed: true, activeDevices: 1, allowedDevices: 1, newRegistration: false }], [409, received],
+    ], { userId: 'fixture-a', status: 'active', hasAccess: true, deviceLimit: 1 });
+    await child.getByRole('button', { name: 'Verify payment' }).waitFor();
+    assert.deepEqual(calls().map(([name]) => name), ['register-device', 'create-payment-link']);
+    assert.deepEqual(calls()[1][1], { planCode: 'exam-30' });
+  });
+
+  for (const [reason, activeDevices, status] of [['revoked', 0, 'trialing'], ['device limit reached', 1, 'active']]) {
+    const denied = { allowed: false, activeDevices, allowedDevices: 1, newRegistration: false };
+    await t.test(reason + ' blocks Buy Now for an active account', async context => {
+      const { child, calls } = await setup(context, [[200, denied]], {
+        userId: 'fixture-a', status: 'active', hasAccess: true, deviceLimit: 1,
+      });
+      await child.getByText(/access was not approved/).waitFor();
+      assert.deepEqual(calls().map(([name]) => name), ['register-device']);
+    });
+
+    await t.test(reason + ' is unchecked after expiry and requires confirmation', async context => {
+      const { page, child, calls } = await setup(context, method =>
+        method === 'register-device' ? [200, denied] : [409, received], {
+        userId: 'fixture-a', status, hasAccess: false, deviceLimit: 1,
+      });
+      await page.waitForFunction(() => !sessionStorage.getItem('bhashayantra:buy-now'));
+      await child.getByRole('radio', { name: /30-day Exam Pass/, checked: true }).waitFor();
+      const confirm = child.getByRole('button', { name: 'Confirm checkout' });
+      assert.match(await child.locator('#checkout-device-warning').innerText(), /not been checked.*revoked.*device limit/);
+      assert.deepEqual(calls(), []);
+      await confirm.click();
+      await child.getByRole('button', { name: 'Verify payment' }).waitFor();
+      assert.deepEqual(calls(), [['create-payment-link', { planCode: 'exam-30' }]]);
+    });
+  }
 
   await t.test('leaving Plans during verification still refreshes the same account exactly once', async context => {
     const { page, button, leave, release } = await setup(context, [[409, received], [200, applied, true]]);
@@ -333,9 +418,8 @@ test('checkout recovery in Chrome', async t => {
   }
 
   await t.test('pending order settles during reload and verification remains bound to that order', async context => {
-    const checkoutUrl = 'https://rzp.io/i/fixture';
     const { page, button, calls, reload } = await setup(context, [
-      [200, { orderId, checkoutUrl, status: 'link_created' }], [409, received],
+      [200, link], [409, received],
       [200, { status: 'paid', benefitStatus: 'applied', entitlementExpiresAt: '2030-01-01T00:00:00Z' }],
     ]);
     await button('Verify payment').waitFor();
@@ -349,7 +433,7 @@ test('checkout recovery in Chrome', async t => {
     await button('Verify payment').click();
     await page.getByText(/has been activated/).waitFor();
     assert.deepEqual(calls(), [
-      ['create-payment-link', { planCode: 'exam-90' }], ['open', checkoutUrl],
+      ['create-payment-link', { planCode: 'exam-90' }], ['open', link.checkoutUrl],
       ['create-payment-link', { planCode: 'exam-90', recoverOrderId: orderId }], ['payment-status', { orderId }],
     ]);
   });

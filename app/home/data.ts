@@ -72,5 +72,5 @@ export const chapters: ReadonlyArray<Chapter> = [
 export const plans: ReadonlyArray<Plan> = [
   { id: 'exam-pass-30', name: 'Exam Pass', price: '₹149', term: '30 days', note: 'Focused preparation for one exam window.' },
   { id: 'exam-pass-90', name: 'Exam Pass+', price: '₹349', term: '90 days', note: 'A complete preparation season.', featured: true },
-  { id: 'individual-pro', name: 'Individual Pro', price: '₹799', term: '1 year', note: 'The full personal workstation.' },
+  { id: 'individual-pro', name: 'Individual Pro', price: '₹799', term: '365 days', note: 'The full personal workstation.' },
 ];
