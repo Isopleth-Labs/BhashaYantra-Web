@@ -11,7 +11,7 @@ const rootFiles = ['.gitignore', '.env.example', 'AGENTS.md', 'README.md', 'SECU
 const safeScripts = ['setup-local.mjs', 'repository-safety.mjs', 'repository-safety.test.mjs',
   'next-lint-regression.test.mjs', 'dynamic-import-regression.test.mjs',
   'client-boundary.mjs', 'client-boundary.test.mjs', 'contact-draft.test.mjs',
-  'security-headers.test.mjs', 'v2-turnstile-csp.mjs', 'v2-captcha-frame.js', 'v2-release.mjs',
+  'security-headers.test.mjs', 'v2-turnstile-csp.mjs', 'v2-captcha-frame.js', 'v2-release.mjs', 'v2-verifier.test.sh',
   'scrollcraft-lifecycle.test.mjs', 'focus-preview.test.mjs', 'focus-workspace.test.mjs',
   'typing-engine.test.mjs', 'typing-storage.test.mjs', 'arena-unicode-research.mjs',
   'dev-local.mjs', 'stage-workstation.mjs', 'workstation-boundary.mjs', 'workstation-boundary.test.mjs',
@@ -153,6 +153,7 @@ export async function auditFiles(root, files, staged = false) {
     const reviewedBackendText = isReviewedBackendPath(p) && ['.sql', '.toml'].includes(ext);
     const basename = path.posix.basename(p);
     const reviewedSpecialText = p === 'public/_headers' || p === '.github/CODEOWNERS' || basename === '.gitattributes'
+      || p === 'scripts/v2-verifier.test.sh'
       || /^(?:Dockerfile(?:\.[\w.-]+)?|[\w.-]+\.Dockerfile|[\w.-]*\.dockerignore)$/.test(basename);
     if (!binaryExtensions.has(ext) && !textExtensions.has(ext) && !reviewedBackendText && !rootFiles.includes(p) && !reviewedSpecialText) {
       findings.push({ path: p, category: 'unreviewed-file-type' }); continue;

@@ -58,6 +58,8 @@ An independent operator reviews both complete file inventories and pins each `pa
 
 ## Acceptance and rollback
 
+From a Linux checkout with Valkey already on PATH, run `bash scripts/v2-verifier.test.sh` to test the checked-in Lua script directly. It starts a disposable process with a private Unix socket, TCP disabled and no persistence. The fixture checks duplicate admission, the shared budget, lease overlap, stale completion and recovery without touching hosted data.
+
 With access restricted, confirm both asset sets and their hashes, CSP outputs, V2 project identity, both origins, native Auth widget assignment and OTP handler fingerprint together. Verify both request paths before reopening. Rehearse the reverse transition using the original matched set and compare its hashes before authorizing a release. A missing rollback component or any V1 target stops the rollout.
 
 Run `npm run backend:test`, `npm run workstation:check`, `node --test scripts/security-headers.test.mjs` and the normal repository build and security gates locally. These use synthetic inputs. They cannot certify hosted enforcement.
