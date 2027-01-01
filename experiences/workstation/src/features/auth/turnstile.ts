@@ -43,6 +43,7 @@ export function requestChallenge(intent: ChallengeIntent, signal: AbortSignal): 
   const otpKey = import.meta.env.VITE_TURNSTILE_OTP_SITE_KEY;
   if (!authKey || !otpKey || authKey === otpKey || signal.aborted) return Promise.resolve(null);
   return new Promise(resolve => {
+    const trigger = document.activeElement;
     const dialog = document.createElement("dialog");
     dialog.setAttribute("aria-label", "Security check");
     const status = document.createElement("p");
@@ -70,6 +71,12 @@ export function requestChallenge(intent: ChallengeIntent, signal: AbortSignal): 
         if (id !== undefined) widget?.remove(id);
       } finally {
         dialog.remove();
+        // Native restoration skips the submit button while React disables it.
+        // Keep an existing focus target and never refocus a superseded flow.
+        if (!signal.aborted && trigger?.isConnected && document.activeElement === document.body) {
+          const scope = trigger.closest("form, .workspace-otp-card");
+          scope?.querySelector<HTMLInputElement>("input:enabled:not([readonly]):not([type=hidden])")?.focus();
+        }
         resolve(token);
       }
     }
