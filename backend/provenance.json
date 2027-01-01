@@ -72,7 +72,7 @@
     {
       "path": "supabase/functions/create-payment-link/index.ts",
       "sourceSha256": "2ebad6d5fde1572def4c4d4618994e6567dac6c9712d69f4275a39e5ba485548",
-      "importedSha256": "64ec992f060e811b6a1d18ef5c0bc568fe1e0b5ebfb0f3b5bbd54459eb865d43"
+      "importedSha256": "362af25697e26af3ae1cb59e9315d4129085dbbc4338d2e1f7c614c42cb08fa2"
     },
     {
       "path": "supabase/functions/email-health/index.ts",
