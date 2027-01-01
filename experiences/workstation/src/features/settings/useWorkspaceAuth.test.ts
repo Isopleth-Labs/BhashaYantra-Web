@@ -199,6 +199,45 @@ describe("browser authentication lifecycle", () => {
     expect(mocks.scope).toBe("account-a");
   });
 
+  it("does not revoke any session when the password grant itself is rejected", async () => {
+    const auth = await mountController();
+    mocks.signInWithPassword.mockResolvedValueOnce({ data: { session: null }, error: new Error("Rejected") });
+
+    expect(await auth.signIn(credentials)).toBe(false);
+    expect(mocks.signOut).not.toHaveBeenCalled();
+    expect(mocks.scope).toBe("guest");
+  });
+
+  it.each(["unverified identity", "role mismatch"] as const)(
+    "ends only the rejected password session and ignores delayed sign-in events for %s",
+    async reason => {
+      const auth = await mountController();
+      if (reason === "unverified identity") {
+        mocks.getClaims.mockResolvedValueOnce({ data: null, error: new Error("Invalid claims") });
+      } else {
+        mocks.getClaims.mockResolvedValueOnce({ data: { claims: { ...claims, account_role: "institute" } }, error: null });
+      }
+      expect(await auth.signIn(credentials)).toBe(false);
+      mocks.listener?.("SIGNED_IN", session);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(mocks.scope).toBe("guest");
+      expect((await renderController()).identity).toBeNull();
+      expect(mocks.signOut.mock.calls).toEqual([[{ scope: "local" }]]);
+    },
+  );
+
+  it("clears local credentials if rejected session cleanup fails without escalating scope", async () => {
+    const auth = await mountController();
+    mocks.getClaims.mockRejectedValueOnce(new Error("Verification failed"));
+    mocks.signOut.mockResolvedValueOnce({ error: new Error("Offline") });
+
+    expect(await auth.signIn(credentials)).toBe(false);
+    expect(mocks.clearWorkstationSessionStorage).toHaveBeenCalledOnce();
+    expect(mocks.signOut.mock.calls).toEqual([[{ scope: "local" }]]);
+    expect(mocks.scope).toBe("guest");
+  });
+
   it.each(["sign-in", "create", "reset"])("reports a real email-service failure for %s without raw backend text", async intent => {
     mocks.invokeFunction.mockResolvedValueOnce({ data: null, error: {
       context: new Response(JSON.stringify({ error: "Verification email could not be sent" }), { status: 503 }),
@@ -659,6 +698,15 @@ describe("browser authentication lifecycle", () => {
     expect(mocks.scope).toBe("guest");
     expect(mocks.states[0]).toBeNull();
     expect(mocks.setAccountStorageScope).not.toHaveBeenCalledWith("account-a");
+  });
+
+  it("requests only current-session revocation for ordinary workstation logout", async () => {
+    const auth = await mountController();
+    expect(await auth.signIn(credentials)).toBe(true);
+    await auth.signOut();
+    expect(mocks.signOut.mock.calls).toEqual([[{ scope: "local" }]]);
+    expect(mocks.scope).toBe("guest");
+    expect((await renderController()).identity).toBeNull();
   });
 
   it("clears local identity and account scope when remote sign-out rejects", async () => {
