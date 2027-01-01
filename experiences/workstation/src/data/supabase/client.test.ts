@@ -141,7 +141,7 @@ describe("session changes with the installed Supabase SDK", () => {
   });
 
   it.each([true, false])("publishes a verified session only to the selected store (remember=%s)", async remember => {
-    vi.stubGlobal("navigator", { locks: { request: (_name: string, write: () => void) => Promise.resolve().then(write) } });
+    vi.stubGlobal("navigator", {});
     vi.stubGlobal("fetch", vi.fn(async () => Response.json(user)));
     const { supabase, captureSessionRevision, publishVerifiedSession } = await import("./client");
     const { getRawBrowserStorage } = await import("../browser-storage");
@@ -150,8 +150,13 @@ describe("session changes with the installed Supabase SDK", () => {
     setRememberSessionPreference(!remember);
     const current = captureSessionRevision();
     const grant = session(user, 3600, "verified");
+    await expect(publishVerifiedSession(grant, remember, current)).rejects.toThrow("Secure session publication unavailable");
+    expect(current()).toBe(true);
+    const request = vi.fn(async (_name: string, write: () => void) => write());
+    vi.stubGlobal("navigator", { locks: { request } });
     const result = await publishVerifiedSession(grant, remember, current);
     expect(result.error).toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
     const slot = "bhashayantra:web:auth:" + key;
     const saved = getRawBrowserStorage(remember ? "local" : "session").getItem(slot);
     expect(JSON.parse(saved!)).toMatchObject({ user, access_token: grant.access_token });
