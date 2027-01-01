@@ -77,6 +77,10 @@ async function mainAuthOperation<R>(_name: string, _timeout: number, run: () => 
 
 async function writeMainStorage(key: string, write: () => void, saving: boolean) {
   const operation = mainOperation;
+  // A private rotation changes only this tab's stored bytes. They fence its
+  // own pending work without invalidating another tab's sign-in challenge.
+  // The ownership check inside commit rejects a store switch while queued.
+  const sharedRevision = key === workstationStorageKey && (!saving || authSessionStorage.hasRememberedSession(key));
   await commit(() => {
     if (!operation?.current()) {
       // The SDK treats a retryable save error as a failed refresh without
@@ -85,7 +89,7 @@ async function writeMainStorage(key: string, write: () => void, saving: boolean)
       throw new AuthRefreshDiscardedError();
     }
     write();
-  }, key === workstationStorageKey ? "session" : false, () => {
+  }, sharedRevision ? "session" : false, () => {
     // SDK cleanup removes the session and its metadata in separate steps.
     if (operation) operation.current = captureSdkOwnership();
   });

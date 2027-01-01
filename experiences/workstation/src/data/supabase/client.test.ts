@@ -240,13 +240,19 @@ describe("session changes with the installed Supabase SDK", () => {
       expect(origin.isStoredSession(successor)).toBe(remember);
       expect(peer.isStoredSession(successor)).toBe(true);
       expect(broadcasts.some(item => item.channel === key && item.event === "SIGNED_IN")).toBe(remember);
+      const peerSignIn = peer.captureSessionRevision();
+      const localSignIn = origin.captureSessionRevision();
       finish(Response.json(rotated));
       const result = await refreshing;
       if (remember) expect(result.error).toBeTruthy();
       else expect(result.error).toBeNull();
+      expect(peerSignIn()).toBe(true);
+      expect(localSignIn()).toBe(remember);
       expect(JSON.parse(storage.authSessionStorage.getItem(key)!).refresh_token)
         .toBe(remember ? successor.refresh_token : rotated.refresh_token);
       expect(JSON.parse(peerStorage.authSessionStorage.getItem(key)!).refresh_token).toBe(successor.refresh_token);
+      expect((await peer.publishVerifiedSession(successor, remember, peerSignIn)).error).toBeNull();
+      expect(peerSignIn()).toBe(false);
     } finally {
       await origin.supabase!.auth.dispose();
     }
