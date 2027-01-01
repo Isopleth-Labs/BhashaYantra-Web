@@ -285,7 +285,7 @@ describe("session changes with the installed Supabase SDK", () => {
     expect(broadcasts.filter(({ channel }) => channel === key).map(({ event }) => event)).toEqual(["SIGNED_IN"]);
   });
 
-  it.each(["unchanged", "rotated", "same-user login", "replacement before delivery", "tab-only fallback"] as const)(
+  it.each(["unchanged", "rotated", "same-user login", "replacement before delivery", "tab-only fallback", "private peer"] as const)(
     "delivers guarded logout to a peer tab (%s)", async scenario => {
     const peerWindow = new EventTarget();
     const pending: Event[] = [];
@@ -337,6 +337,18 @@ describe("session changes with the installed Supabase SDK", () => {
       if (scenario === "same-user login") expect(JSON.parse(authSessionStorage.getItem(key)!).access_token).toBe(successor.access_token);
       else expect(authSessionStorage.getItem(key)).toBeNull();
       if (scenario === "replacement before delivery") authSessionStorage.setItem(key, JSON.stringify(successor));
+      if (scenario === "private peer") {
+        vi.resetModules();
+        const third = await import("./client");
+        try {
+          await third.supabase!.auth.getSession();
+          expect((await third.publishVerifiedSession(successor, false, third.captureSessionRevision())).error).toBeNull();
+          expect(third.isStoredSession(successor)).toBe(true);
+          expect(peer.isStoredSession(successor)).toBe(false);
+        } finally {
+          await third.supabase!.auth.dispose();
+        }
+      }
       for (const event of pending) peerWindow.dispatchEvent(event);
       if (scenario === "same-user login" || scenario === "replacement before delivery") {
         expect(notified).not.toHaveBeenCalled();
@@ -350,7 +362,11 @@ describe("session changes with the installed Supabase SDK", () => {
           expect(notified).toHaveBeenCalledWith(current, true);
           expect(remaining?.user.id).toBe(surviving.user.id);
         } else expect(remaining).toBeNull();
-        authSessionStorage.setItem(key, JSON.stringify(successor));
+        if (scenario === "private peer") {
+          authSessionStorage.setItem(key, JSON.stringify(successor), false);
+          expect(current()).toBe(true);
+        }
+        authSessionStorage.setItem(key, JSON.stringify(successor), true);
         expect(current()).toBe(false);
       }
     } finally {

@@ -41,9 +41,8 @@ export function captureSessionRevision() {
     && previous === (workstationStorageKey && authSessionStorage.getItem(workstationStorageKey));
 }
 
-// Another tab's private login changes the shared revision without replacing
-// our sessionStorage grant. Never ignore a remembered replacement or a
-// change to the actual private slot. Publication and logout stay fully fenced.
+// A peer's private session is independent. Invalidate the SDK operation when
+// a remembered session takes over or this tab's private slot changes.
 function captureSdkOwnership() {
   const key = workstationStorageKey;
   const stored = key && authSessionStorage.getItem(key);
@@ -163,8 +162,10 @@ export function subscribeWorkstationLogout(onLogout: (current: () => boolean, ha
   const local = getRawBrowserStorage("local");
   const listener = ({ key, newValue }: StorageEvent) => {
     if (key !== revisionKey || !newValue?.startsWith(logoutRevisionPrefix)) return;
-    const current = () => local.getItem(revisionKey) === newValue && !authSessionStorage.hasRememberedSession(storageKey);
-    if (current()) onLogout(current, authSessionStorage.getItem(storageKey) !== null);
+    const survivor = authSessionStorage.getItem(storageKey);
+    const current = () => local.getItem(revisionKey) === newValue && !authSessionStorage.hasRememberedSession(storageKey)
+      && authSessionStorage.getItem(storageKey) === survivor;
+    if (current()) onLogout(current, survivor !== null);
   };
   window.addEventListener("storage", listener);
   return () => window.removeEventListener("storage", listener);
@@ -238,7 +239,9 @@ export async function publishVerifiedSession(session: Session, remember: boolean
             || next.user?.id !== session.user.id) throw new Error("Session changed before publication");
           setRememberSessionPreference(remember);
           authSessionStorage.setItem(slot, JSON.stringify({ ...next, workstationGrantId: crypto.randomUUID() }));
-        }, displacesShared ? "logout" : "session"),
+          // The new ID invalidates this tab's snapshot. Leave a queued shared
+          // logout intact when this sign-in changes only private storage.
+        }, displacesShared ? "logout" : remember ? "session" : false),
       },
     },
   });
