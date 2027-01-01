@@ -9,7 +9,8 @@ const prefix = 'experiences/workstation';
 const code = new Set(['.ts', '.tsx', '.js', '.mjs']);
 const binary = new Set(['.png', '.webp', '.woff', '.woff2']);
 const text = new Set(['.html', '.js', '.css', '.json']);
-const publicConfiguration = new Set(['VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY']);
+const publicConfiguration = new Set(['VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY',
+  'VITE_TURNSTILE_AUTH_SITE_KEY', 'VITE_TURNSTILE_OTP_SITE_KEY']);
 const privateEnvironment = /SECRET|TOKEN|PASSWORD|PRIVATE|SERVICE_ROLE|DATABASE|CREDENTIAL|API_KEY|ACCESS_KEY/i;
 const portable = value => value.replaceAll('\\', '/');
 const inside = (root, file) => { const rel = path.relative(root, file); return rel === '' || (!path.isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${path.sep}`)); };

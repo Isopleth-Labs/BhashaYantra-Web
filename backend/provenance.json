@@ -60,6 +60,11 @@
       "importedSha256": "81c7bf6a1617e9462559172f4c9a7e6d974cae281baff882ddcebac5317e1370"
     },
     {
+      "path": "supabase/functions/_shared/turnstile.ts",
+      "sourceSha256": null,
+      "importedSha256": "76f19bf9bbcf1da13d0cf6d8605a0da201b3f8d6a796008fda041571f4e91f25"
+    },
+    {
       "path": "supabase/functions/account-me/index.ts",
       "sourceSha256": "dab5a5231a091b2fd961f1d426cb365fcfd8b1daa972932fe44964efedc54ad0",
       "importedSha256": "c95a7ae570efadebe61ce9e399138fbfd198c13e047763b63c7722605541a700"
@@ -102,7 +107,7 @@
     {
       "path": "supabase/functions/request-email-otp/index.ts",
       "sourceSha256": "c4ac5d98cf28df972dadec0acf9ae871c309d354b06cd4406317e7e3b8c6d5a2",
-      "importedSha256": "9d107406501cad5c93d4650e0902062b293919a389c1c1231ff1c0eb2be8d464"
+      "importedSha256": "db1944c678daf92e19103f8ee067835b3749987716de397ce4f6f7df0148ca4e"
     },
     {
       "path": "supabase/functions/translate-text/index.ts",

@@ -3,6 +3,21 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { prepareV2Headers } from './v2-turnstile-csp.mjs';
+
+test('V2 Turnstile adds only script and frame trust on the Workstation documents', () => {
+  const policy = "default-src 'none'; script-src 'self'; frame-src 'self'; frame-ancestors 'self'; connect-src 'self'";
+  const policies = { '/workspace': policy, '/workstation/': policy };
+  const headers = ['/workstation/', '/workstation/index.html'].map(route => route + '\n  Content-Security-Policy: ' + policy).join('\n');
+  const result = prepareV2Headers(policies, headers);
+  const host = ' https://challenges.cloudflare.com';
+  assert.equal(result.policies['/workspace'], policy);
+  assert.equal(result.policies['/workstation/'], policy.replace("script-src 'self'", "script-src 'self'" + host)
+    .replace("frame-src 'self'", "frame-src 'self'" + host));
+  assert.equal(result.headers, headers.replaceAll(policy, result.policies['/workstation/']));
+  assert.throws(() => prepareV2Headers(policies, ''));
+  assert.throws(() => prepareV2Headers(result.policies, result.headers));
+});
 
 const source = await readFile(new URL('../next.config.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: {

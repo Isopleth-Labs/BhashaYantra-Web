@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceAuthController } from "./useWorkspaceAuth";
 
 const mocks = vi.hoisted(() => ({
+  challenge: vi.fn(),
   states: [] as unknown[],
   stateCursor: 0,
   refs: [] as { current: unknown }[],
@@ -33,6 +34,7 @@ const mocks = vi.hoisted(() => ({
 
 // This harness exercises the real controller without a DOM, storage, network,
 // cloud configuration, or a second authentication implementation.
+vi.mock("@/features/auth/turnstile", () => ({ requestChallenge: mocks.challenge }));
 vi.mock("react", () => ({
   createContext: () => ({ Provider: {} }),
   createElement: (_type: unknown, props: unknown) => ({ props }),
@@ -140,6 +142,7 @@ describe("browser authentication lifecycle", () => {
   beforeEach(() => {
     vi.resetModules();
     vi.clearAllMocks();
+    mocks.challenge.mockReset().mockResolvedValue("synthetic-proof");
     vi.useFakeTimers();
     vi.stubGlobal("window", { setTimeout: globalThis.setTimeout });
     mocks.states.length = 0;
@@ -184,6 +187,49 @@ describe("browser authentication lifecycle", () => {
     vi.unstubAllGlobals();
   });
 
+  it("passes the fresh password proof to Supabase Auth", async () => {
+    const auth = await mountController();
+    expect(await auth.signIn(credentials)).toBe(true);
+    expect(mocks.challenge).toHaveBeenCalledWith("password", expect.any(AbortSignal));
+    expect(mocks.signInWithPassword).toHaveBeenCalledWith(expect.objectContaining({
+      options: { captchaToken: "synthetic-proof" },
+    }));
+  });
+
+  it.each(["sign-in", "create", "reset"] as const)("sends a fresh %s proof on both request and resend", async intent => {
+    mocks.challenge.mockResolvedValueOnce("first-proof").mockResolvedValueOnce("second-proof");
+    const auth = await startChallenge(intent);
+    mocks.invokeFunction.mockResolvedValueOnce({ data: { challengeId: "second" }, error: null });
+    expect(await auth.requestEmailOtp(otpFields)).toBe(true);
+    expect(mocks.challenge.mock.calls.map(([action]) => action)).toEqual([intent, intent]);
+    expect(mocks.invokeFunction.mock.calls.map(([, request]) => request.body.captchaToken))
+      .toEqual(["first-proof", "second-proof"]);
+  });
+
+  it("does not contact Auth or request email if verification fails", async () => {
+    const auth = await mountController();
+    mocks.challenge.mockResolvedValue(null);
+    expect(await auth.signIn(credentials)).toBe(false);
+    expect(await auth.requestEmailOtp(otpFields)).toBe(false);
+    expect(await auth.signUp(otpFields)).toBe(false);
+    expect(await auth.requestPasswordReset(otpFields)).toBe(false);
+    expect(mocks.signInWithPassword).not.toHaveBeenCalled();
+    expect(mocks.invokeFunction).not.toHaveBeenCalled();
+    expect(mocks.states[2]).toBe(false);
+  });
+
+  it("discards a late proof after the user leaves the challenge", async () => {
+    const auth = await mountController();
+    const proof = deferred<string>();
+    mocks.challenge.mockReturnValueOnce(proof.promise);
+    const attempt = auth.requestEmailOtp(otpFields);
+    auth.clearEmailVerification();
+    expect(mocks.challenge.mock.calls[0][1].aborted).toBe(true);
+    proof.resolve("late-proof");
+    expect(await attempt).toBe(false);
+    expect(mocks.invokeFunction).not.toHaveBeenCalled();
+  });
+
   it("shares verification between a sign-in result and the same-session auth event", async () => {
     const verification = deferred<{ data: { claims: typeof claims }; error: null }>();
     mocks.getClaims.mockReturnValue(verification.promise);
@@ -219,6 +265,8 @@ describe("browser authentication lifecycle", () => {
     const auth = await mountController();
     const requesting = intent === "create" ? auth.signUp(otpFields)
       : intent === "reset" ? auth.requestPasswordReset(otpFields) : auth.requestEmailOtp(otpFields);
+    await flushMicrotasks();
+    expect(mocks.invokeFunction).toHaveBeenCalledTimes(1);
     expect(mocks.states[2]).toBe(true);
     auth.clearEmailVerification();
     const cancelledMessage = mocks.states[3];
@@ -235,6 +283,8 @@ describe("browser authentication lifecycle", () => {
     const request = deferred<{ data: { challengeId: string }; error: null }>();
     mocks.invokeFunction.mockReturnValueOnce(request.promise);
     const resending = auth.requestEmailOtp(otpFields);
+    await flushMicrotasks();
+    expect(mocks.invokeFunction).toHaveBeenCalledTimes(2);
     auth.clearEmailVerification();
     request.resolve({ data: { challengeId: "synthetic-resend" }, error: null });
 
@@ -248,6 +298,8 @@ describe("browser authentication lifecycle", () => {
     const auth = await mountController();
     mocks.invokeFunction.mockReturnValueOnce(earlier.promise);
     const previous = auth.requestEmailOtp(otpFields);
+    await flushMicrotasks();
+    expect(mocks.invokeFunction).toHaveBeenCalledTimes(1);
     mocks.invokeFunction.mockResolvedValueOnce({ data: { challengeId: "synthetic-newest" }, error: null });
     expect(await auth.requestEmailOtp({ ...otpFields, email: "newer@example.invalid" })).toBe(true);
     const newestMessage = mocks.states[3];
@@ -280,6 +332,8 @@ describe("browser authentication lifecycle", () => {
     mocks.invokeFunction.mockReturnValueOnce(request.promise);
     const auth = await mountController();
     const requesting = auth.requestEmailOtp(otpFields);
+    await flushMicrotasks();
+    expect(mocks.invokeFunction).toHaveBeenCalledTimes(1);
     for (const cleanup of mocks.cleanup.splice(0)) cleanup();
     const unmountedState = [...mocks.states];
     request.resolve({ data: { challengeId: "synthetic-unmounted" }, error: null });

@@ -9,8 +9,8 @@ import { assertBuildCloudConfig } from "./build-cloud-config.ts";
 const directory = fileURLToPath(new URL(".", import.meta.url));
 
 export default defineConfig(({ mode }) => {
-  const fileValues = loadEnv(mode, directory, "VITE_SUPABASE_");
-  const processValues = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith("VITE_SUPABASE_")));
+  const fileValues = loadEnv(mode, directory, ["VITE_SUPABASE_", "VITE_TURNSTILE_"]);
+  const processValues = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^VITE_(SUPABASE|TURNSTILE)_/.test(key)));
   // Reject private/partial cloud values before Vite can inject any client bytes.
   assertBuildCloudConfig({ ...fileValues, ...processValues });
   return {

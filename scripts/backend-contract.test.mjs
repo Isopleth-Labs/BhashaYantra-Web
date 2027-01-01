@@ -64,6 +64,8 @@ const email = 'learner@example.test';
 const userId = '11111111-1111-4111-8111-111111111111';
 const orderId = '22222222-2222-4222-8222-222222222222';
 const syntheticEnvironment = Object.freeze({
+  TURNSTILE_SECRET_KEY: 'synthetic-siteverify-only',
+  TURNSTILE_EXPECTED_HOSTNAME: 'login.example.test',
   UPSTASH_REDIS_REST_URL: cacheUrl,
   UPSTASH_REDIS_REST_TOKEN: 'synthetic-cache-token',
   OTP_HMAC_SECRET: 'synthetic-test-hmac',
@@ -81,7 +83,13 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), { status
 const plain = value => JSON.parse(JSON.stringify(value));
 const token = (claims = {}) => `synthetic.${Buffer.from(JSON.stringify({ sub: userId, exp: Math.floor(Date.now() / 1000) + 60, ...claims })).toString('base64url')}.unsigned`;
 
-function runtime({ network, environment = {}, sdk, abortSignal = AbortSignal, bodyClock = performance, createHttpClient } = {}) {
+const siteverify = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+const validChallenge = (action = 'otp_sign_in') => ({
+  success: true, hostname: 'login.example.test', challenge_ts: new Date().toISOString(), action,
+});
+
+function runtime({ network, environment = {}, sdk, abortSignal = AbortSignal, bodyClock = performance, createHttpClient,
+  verify = call => json(validChallenge(JSON.parse(call.body).response === 'fixture-create' ? 'otp_signup' : 'otp_sign_in')) } = {}) {
   const calls = [];
   const sdkCalls = [];
   const httpClientCalls = [];
@@ -104,6 +112,7 @@ function runtime({ network, environment = {}, sdk, abortSignal = AbortSignal, bo
       const url = typeof input === 'string' ? input : String(input);
       const call = { url, ...init };
       calls.push(call);
+      if (url === siteverify) return verify(call);
       assert.ok(network, 'unexpected network operation: the test must provide a mock');
       return network(call);
     },
@@ -198,6 +207,7 @@ test('legacy keep-alive authorizes only the configured original header input', a
 
 function otpNetwork({ providerStatus = 201, outage = false, limited = false, cleanupFailure = false,
   dayUsed = 0, dayUnavailable = false, hourLimited = false } = {}) {
+  const claimed = new Set();
   const store = new Map();
   const attempts = new Map();
   const messages = [];
@@ -227,6 +237,11 @@ function otpNetwork({ providerStatus = 201, outage = false, limited = false, cle
     assert.equal(typeof script, 'string');
     if (keyCount === 1) {
       const [key, cost, limit, windowSeconds] = args;
+      if (key.startsWith('rate:turnstile-otp:')) {
+        if (claimed.has(key)) return json({ result: [0, 1, windowSeconds] });
+        claimed.add(key);
+        return json({ result: [1, 1, windowSeconds] });
+      }
       if (key === 'rate:otp-request-day:all') {
         if (dayUnavailable) return json({ error: 'synthetic daily limiter outage' }, 503);
         if (dayUsed + cost > limit) return json({ result: [0, dayUsed, windowSeconds] });
@@ -253,7 +268,74 @@ function otpNetwork({ providerStatus = 201, outage = false, limited = false, cle
   return { network, store, commands, messages };
 }
 
-const otpRequest = { email, intent: 'sign-in', role: 'student' };
+// A user obtains a fresh challenge on each new submit, including resends.
+const otpRequest = { email, intent: 'sign-in', role: 'student', get captchaToken() { return webcrypto.randomUUID(); } };
+
+test('direct OTP requests require independent proof before challenge creation', async t => {
+  for (const [intent, action] of [['create', 'otp_signup'], ['reset', 'otp_recovery'], ['sign-in', 'otp_sign_in']]) {
+    await t.test(intent, async () => {
+      const fake = otpNetwork();
+      const app = runtime({ ...fake, verify: () => json(validChallenge(action)) });
+      const body = { email, role: 'student', username: 'learner', intent };
+      for (const captchaToken of [undefined, null, false, {}, '', 'a b', 'x'.repeat(2049)]) {
+        const denied = await app.invoke('request-email-otp', { ...body, captchaToken }, { origin: null });
+        assert.equal(denied.status, 403);
+      }
+      assert.equal(app.calls.length, 0);
+      const response = await app.invoke('request-email-otp', { ...body, captchaToken: 'opaque-proof' });
+      assert.equal(response.status, 202);
+      const [call] = app.calls;
+      assert.equal(call.url, siteverify);
+      assert.equal(call.method, 'POST');
+      assert.equal(call.redirect, 'error');
+      assert.ok(call.signal);
+      assert.deepEqual(JSON.parse(call.body), { secret: syntheticEnvironment.TURNSTILE_SECRET_KEY, response: 'opaque-proof' });
+      assert.equal(fake.messages.length, 1);
+      assert.doesNotMatch(JSON.stringify([fake.commands, fake.messages, await response.json()]), /opaque-proof|synthetic-siteverify-only/);
+    });
+  }
+});
+
+test('Turnstile rejects mismatches and fails closed on verifier failures', async t => {
+  const good = validChallenge();
+  for (const [label, verify, status, environment] of [
+    ['missing secret', null, 503, { TURNSTILE_SECRET_KEY: undefined }],
+    ['missing hostname', null, 503, { TURNSTILE_EXPECTED_HOSTNAME: undefined }],
+    ['invalid', () => json({ success: false, 'error-codes': ['invalid-input-response'] }), 403],
+    ['expired or reused', () => json({ success: false, 'error-codes': ['timeout-or-duplicate'] }), 403],
+    ['wrong action', () => json(validChallenge('otp_recovery')), 403],
+    ['wrong hostname', () => json({ ...good, hostname: good.hostname + '.invalid' }), 403],
+    ['old success', () => json({ ...good, challenge_ts: new Date(Date.now() - 300_000).toISOString() }), 403],
+    ['future', () => json({ ...good, challenge_ts: new Date(Date.now() + 60_000).toISOString() }), 403],
+    ['missing time', () => json({ ...good, challenge_ts: undefined }), 403],
+    ['malformed success', () => json({ ...good, success: 'true' }), 503],
+    ['upstream limited', () => json(good, 429), 503],
+    ['malformed response', () => new Response('{'), 503],
+    ['deadline', () => { throw new Error('private timeout'); }, 503],
+  ]) await t.test(label, async () => {
+    const fake = otpNetwork();
+    const app = runtime({ ...fake, verify, environment });
+    const result = await app.invoke('request-email-otp', otpRequest, { origin: null });
+    assert.equal(result.status, status);
+    assert.equal(app.calls.length, verify ? 1 : 0);
+    assert.equal(fake.commands.length + fake.messages.length + fake.store.size, 0);
+    assert.doesNotMatch(await result.text(), /private|synthetic-siteverify-only/);
+  });
+});
+
+test('simultaneous positive Siteverify responses can admit only one recipient, including a later replay', async () => {
+  const fake = otpNetwork();
+  const first = runtime(fake);
+  const second = runtime(fake);
+  const request = { ...otpRequest, captchaToken: 'single-use-proof' };
+  const results = await Promise.all([first.invoke('request-email-otp', request),
+    second.invoke('request-email-otp', { ...request, email: 'other@example.test' })]);
+  assert.deepEqual(results.map(r => r.status).sort(), [202, 403]);
+  assert.equal((await second.invoke('request-email-otp', request)).status, 403);
+  assert.equal(fake.messages.length, 1);
+  assert.equal(fake.commands.filter(c => c[3] === 'rate:otp-request-day:all').length, 1);
+  assert.deepEqual(fake.commands[0].slice(4), [1, 1, 300]);
+});
 const deviceHash = 'a'.repeat(64);
 const currentProfile = overrides => ({
   user_id: userId, username: 'learner', display_name: 'Learner',
@@ -433,7 +515,7 @@ test('missing rate-limit credentials fail closed without trying another provider
   const response = await app.invoke('request-email-otp', otpRequest);
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { error: 'Service temporarily unavailable' });
-  assert.equal(app.calls.length, 0);
+  assert.deepEqual(app.calls.map(call => call.url), [siteverify]);
 });
 
 test('OTP global limit returns Retry-After and never reaches sender/challenge writes', async () => {
@@ -442,7 +524,8 @@ test('OTP global limit returns Retry-After and never reaches sender/challenge wr
   assert.equal(response.status, 429);
   assert.equal(response.headers.get('Retry-After'), '37');
   assert.equal(fake.messages.length, 0);
-  assert.equal(fake.commands.length, 1);
+  assert.equal(fake.commands.length, 2);
+  assert.equal(fake.commands[1][3], 'rate:otp-request-global:all');
 });
 
 test('synthetic provider acceptance returns only a challenge reference; resending observes cooldown', async () => {
@@ -625,7 +708,7 @@ test('a verified signup can issue one synthetic session reference; replay never 
     createUser: async payload => { operations.push(['create', payload]); return { error: null }; },
     generateLink: async payload => { operations.push(['link', payload]); return { data: { properties: { hashed_token: 'synthetic-session-reference' } }, error: null }; },
   } } }) });
-  const challenge = await (await app.invoke('request-email-otp', { ...otpRequest, intent: 'create', username: 'learner', displayName: 'Learner' })).json();
+  const challenge = await (await app.invoke('request-email-otp', { ...otpRequest, intent: 'create', username: 'learner', displayName: 'Learner', captchaToken: 'fixture-create' })).json();
   const answer = { email, challengeId: challenge.challengeId, otp: fake.messages[0].subject.slice(0, 6) };
   const results = await Promise.all([app.invoke('verify-email-otp', answer), app.invoke('verify-email-otp', answer)]);
   assert.deepEqual(results.map(result => result.status).sort(), [200, 400]);
@@ -1808,7 +1891,7 @@ test('OTP admin SDK requests use a bounded fetch and preserve a supplied abort s
     createUser: async () => ({ error: null }),
     generateLink: async () => ({ data: { properties: { hashed_token: 'synthetic-session-reference' } }, error: null }),
   } } }) });
-  const requested = await (await app.invoke('request-email-otp', { ...otpRequest, intent: 'create', username: 'learner' })).json();
+  const requested = await (await app.invoke('request-email-otp', { ...otpRequest, intent: 'create', username: 'learner', captchaToken: 'fixture-create' })).json();
   assert.equal((await app.invoke('verify-email-otp', { email, challengeId: requested.challengeId, otp: fake.messages[0].subject.slice(0, 6) })).status, 200);
   const sdkFetch = app.sdkCalls[0][2].global.fetch;
   const external = new AbortController();

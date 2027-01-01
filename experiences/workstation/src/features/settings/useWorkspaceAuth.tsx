@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
+import { requestChallenge, type ChallengeIntent } from "@/features/auth/turnstile";
 
 import { setRememberSessionPreference } from "@/data/supabase/auth-session-storage";
 import { clearWorkstationSessionStorage, createOtpAuthClient, isSupabaseConfigured, supabase } from "@/data/supabase/client";
@@ -88,6 +89,7 @@ function authMessageTone(message: string, configured: boolean): AuthMessageTone 
   const normalized = message.toLowerCase();
   if (
     normalized.startsWith("enter ")
+    || normalized.startsWith("security check ")
     || normalized.includes("incorrect")
     || normalized.includes("invalid")
     || normalized.includes("expired")
@@ -121,6 +123,19 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
   const verifiedHydration = useRef<{ token: string; claims: AuthTokenClaims } | null>(null);
   const verificationDeadline = useRef<ReturnType<typeof setTimeout> | null>(null);
   const actionGeneration = useRef(0);
+  const captcha = useRef<AbortController | null>(null);
+  const getProof = useCallback(async (intent: ChallengeIntent, action: number) => {
+    const controller = new AbortController();
+    captcha.current = controller;
+    const proof = await requestChallenge(intent, controller.signal).catch(() => null);
+    if (captcha.current === controller) captcha.current = null;
+    if (action !== actionGeneration.current || controller.signal.aborted) return null;
+    if (!proof) {
+      setLoading(false);
+      setMessage("Security check incomplete. Please try again.");
+    }
+    return proof;
+  }, []);
   // SDK SIGNED_IN/USER_UPDATED events may fire before verifyOtp/updateUser
   // resolves. Those notifications cannot authorize an unfinished OTP flow.
   const otpSessionActions = useRef(new Set<number>());
@@ -145,6 +160,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
   }, [clearVerificationDeadline]);
 
   const cancelOtpSessionPublication = useCallback(() => {
+    captcha.current?.abort();
     if (otpSessionActions.current.size === 0) return;
     automaticSessionSuppressed.current = true;
     closeVerifiedWorkspace();
@@ -308,6 +324,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     });
     return () => {
       active = false;
+      captcha.current?.abort();
       if (trackedOtpActions.size > 0) automaticSessionSuppressed.current = true;
       actionGeneration.current += 1;
       hydrationGeneration.current += 1;
@@ -339,12 +356,15 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     setLoading(true);
     setMessage("Signing in securely…");
     try {
+      const captchaToken = await getProof("password", action);
+      if (!captchaToken || action !== actionGeneration.current) return false;
       setRememberSessionPreference(rememberSession);
-      const { data, error } = await supabase.auth.signInWithPassword({ email: normalizedLogin, password });
+      const { data, error } = await supabase.auth.signInWithPassword({ email: normalizedLogin, password, options: { captchaToken } });
       if (action !== actionGeneration.current) return false;
       if (error || !data.session) {
         setLoading(false);
-        setMessage("Email or password is incorrect. Passwordless accounts can use email OTP instead.");
+        setMessage(error?.code === "captcha_failed" ? "Security check failed. Please try again."
+          : "Email or password is incorrect. Passwordless accounts can use email OTP instead.");
         return false;
       }
       const nextIdentity = await hydrateSession(data.session);
@@ -367,7 +387,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       setMessage(errorMessage(error, "Secure sign-in could not be completed. Check your connection and try again."));
       return false;
     }
-  }, [cancelOtpSessionPublication, hydrateSession]);
+  }, [cancelOtpSessionPublication, getProof, hydrateSession]);
 
   const reportOtpRequestFailure = useCallback(async (action: number, error: unknown, data?: unknown) => {
     const failureMessage = await otpRequestFailureMessage(error, data);
@@ -402,8 +422,10 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     setLoading(true);
     setMessage("Sending the code that verifies your new account…");
     try {
+      const captchaToken = await getProof("create", action);
+      if (!captchaToken || action !== actionGeneration.current) return false;
       const { data, error } = await supabase.functions.invoke<OtpRequestResponse>("request-email-otp", {
-        body: { email: normalizedEmail, intent: "create", role, username: normalizedUsername, displayName: displayName?.trim() ?? "" },
+        body: { email: normalizedEmail, intent: "create", role, username: normalizedUsername, displayName: displayName?.trim() ?? "", captchaToken },
       });
       if (action !== actionGeneration.current) return false;
       if (error || !data?.challengeId) {
@@ -417,7 +439,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       if (action !== actionGeneration.current) return false;
       return reportOtpRequestFailure(action, error);
     }
-  }, [cancelOtpSessionPublication, reportOtpRequestFailure]);
+  }, [cancelOtpSessionPublication, getProof, reportOtpRequestFailure]);
 
   const requestEmailOtp = useCallback(async ({ role, email = "", username = "", displayName = "" }: WorkspaceCredentials) => {
     const action = ++actionGeneration.current;
@@ -436,8 +458,10 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     setMessage("Sending a fresh one-time verification code…");
     try {
       const intent = pendingEmailVerification?.intent ?? "sign-in";
+      const captchaToken = await getProof(intent, action);
+      if (!captchaToken || action !== actionGeneration.current) return false;
       const { data, error } = await supabase.functions.invoke<OtpRequestResponse>("request-email-otp", {
-        body: { email: normalizedEmail, intent, role, username, displayName },
+        body: { email: normalizedEmail, intent, role, username, displayName, captchaToken },
       });
       if (action !== actionGeneration.current) return false;
       if (error || !data?.challengeId) {
@@ -451,7 +475,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       if (action !== actionGeneration.current) return false;
       return reportOtpRequestFailure(action, error);
     }
-  }, [cancelOtpSessionPublication, pendingEmailVerification, reportOtpRequestFailure]);
+  }, [cancelOtpSessionPublication, getProof, pendingEmailVerification, reportOtpRequestFailure]);
 
   const requestPasswordReset = useCallback(async ({ role, email = "" }: WorkspaceCredentials) => {
     const action = ++actionGeneration.current;
@@ -469,8 +493,10 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     setLoading(true);
     setMessage("Sending your password reset code…");
     try {
+      const captchaToken = await getProof("reset", action);
+      if (!captchaToken || action !== actionGeneration.current) return false;
       const { data, error } = await supabase.functions.invoke<OtpRequestResponse>("request-email-otp", {
-        body: { email: normalizedEmail, intent: "reset", role, username: "", displayName: "" },
+        body: { email: normalizedEmail, intent: "reset", role, username: "", displayName: "", captchaToken },
       });
       if (action !== actionGeneration.current) return false;
       if (error || !data?.challengeId) {
@@ -484,7 +510,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       if (action !== actionGeneration.current) return false;
       return reportOtpRequestFailure(action, error);
     }
-  }, [cancelOtpSessionPublication, reportOtpRequestFailure]);
+  }, [cancelOtpSessionPublication, getProof, reportOtpRequestFailure]);
 
   const verifyEmailOtp = useCallback(async ({ role, email = "", login: token, password = "", rememberSession = true }: WorkspaceCredentials) => {
     const action = ++actionGeneration.current;
@@ -685,6 +711,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
 
   const signOut = useCallback(async () => {
     const action = ++actionGeneration.current;
+    captcha.current?.abort();
     automaticSessionSuppressed.current = true;
     hydrationGeneration.current += 1;
     notificationGeneration.current += 1;

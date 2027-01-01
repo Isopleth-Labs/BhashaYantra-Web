@@ -8,6 +8,7 @@
     "supabase/functions/_shared/payment.ts",
     "supabase/functions/_shared/rate-limit.ts",
     "supabase/functions/_shared/security.ts",
+    "supabase/functions/_shared/turnstile.ts",
     "supabase/functions/account-me/index.ts",
     "supabase/functions/create-payment-link/index.ts",
     "supabase/functions/email-health/index.ts",

@@ -17,9 +17,11 @@ async function preflight() {
     || origin.pathname !== '/' || origin.search || origin.hash) {
     throw new Error('Invalid origin');
   }
-  const fileValues = loadEnv('production', path.join(root, 'experiences/workstation'), 'VITE_SUPABASE_');
-  const processValues = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('VITE_SUPABASE_')));
-  const config = assertBuildCloudConfig({ ...fileValues, ...processValues });
+  const fileValues = loadEnv('production', path.join(root, 'experiences/workstation'), ['VITE_SUPABASE_', 'VITE_TURNSTILE_']);
+  const processValues = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^VITE_(SUPABASE|TURNSTILE)_/.test(key)));
+  const values = { ...fileValues, ...processValues };
+  const config = assertBuildCloudConfig(values);
+  if (config && !values.VITE_TURNSTILE_AUTH_SITE_KEY) throw new Error('Missing public Turnstile site keys');
   if (!config) {
     console.log(JSON.stringify({ configured: false, checks: [], status: 'missing-public-backend-configuration' }, null, 2));
     process.exitCode = 1;

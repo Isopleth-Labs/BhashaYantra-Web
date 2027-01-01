@@ -120,7 +120,7 @@ test('allow placeholder config and normal portable source', () => {
 
 test('only the reviewed backend selection can bypass local source exclusions', async t => {
   const temp = await ignoreFixture(t);
-  assert.equal(backendSourcePaths.length, 48);
+  assert.equal(backendSourcePaths.length, 49);
   assert.equal(new Set(backendPublishPaths).size, backendPublishPaths.length);
   for (const relative of backendPublishPaths) assert.equal(forbiddenPath(relative), false, relative);
   const sql = backendPublishPaths.filter(relative => relative.endsWith('.sql'));
