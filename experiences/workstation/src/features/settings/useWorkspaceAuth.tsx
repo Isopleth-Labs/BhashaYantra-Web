@@ -305,6 +305,16 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       const notification = ++notificationGeneration.current;
       if (!active) return;
+      // The provider survives a form remount. A different remembered session
+      // or logout in another tab supersedes any proof still in the frame.
+      // Do not sign out the successor or interrupt same-token refocus.
+      if (captcha.current && !captcha.current.signal.aborted && (event === "SIGNED_OUT"
+        || (session && session.access_token !== verifiedHydration.current?.token))) {
+        actionGeneration.current += 1;
+        captcha.current.abort();
+        setLoading(false);
+        setMessage("Your session changed. Please check the active account before continuing.");
+      }
       if (session && otpSessionActions.current.size > 0) {
         rejectedOtpTokens.current.add(session.access_token);
         if (session.user?.id) rejectedOtpUsers.current.add(session.user.id);

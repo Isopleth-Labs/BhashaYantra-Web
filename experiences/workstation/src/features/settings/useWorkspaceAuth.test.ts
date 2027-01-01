@@ -754,6 +754,41 @@ describe("browser authentication lifecycle", () => {
     expect(mocks.setAccountStorageScope).not.toHaveBeenCalledWith("account-a");
   });
 
+  it.each(["SIGNED_OUT", "SIGNED_IN", "TOKEN_REFRESHED"])("invalidates an open password frame on a shared %s", async event => {
+    const auth = await mountController();
+    const proof = deferred<string>();
+    mocks.challenge.mockReturnValueOnce(proof.promise);
+    const attempt = auth.signIn(credentials);
+    const successor = event === "SIGNED_OUT" ? null
+      : { access_token: syntheticToken("other-tab"), user: { id: "account-b" } };
+    mocks.currentSession = successor;
+    mocks.getClaims.mockResolvedValue({ data: { claims: { ...claims, sub: "account-b" } }, error: null });
+    mocks.listener?.(event, successor);
+    await vi.advanceTimersByTimeAsync(0);
+    await renderController();
+    proof.resolve("late-proof");
+    expect(await attempt).toBe(false);
+    expect(mocks.challenge.mock.calls[0][1].aborted).toBe(true);
+    expect(mocks.signInWithPassword).not.toHaveBeenCalled();
+    expect(mocks.setRememberSessionPreference).not.toHaveBeenCalled();
+    expect(mocks.signOut).not.toHaveBeenCalled();
+    expect(mocks.scope).toBe(successor ? "account-b" : "guest");
+    expect(mocks.currentSession).toBe(successor);
+  });
+
+  it("preserves the challenge across a same-session refocus and accepts its own grant event", async () => {
+    mocks.currentSession = session;
+    const auth = await mountController();
+    const proof = deferred<string>();
+    mocks.challenge.mockReturnValueOnce(proof.promise);
+    const attempt = auth.signIn(credentials);
+    mocks.listener?.("SIGNED_IN", session);
+    expect(mocks.challenge.mock.calls[0][1].aborted).toBe(false);
+    proof.resolve("current-proof");
+    expect(await attempt).toBe(true);
+    expect(mocks.signInWithPassword).toHaveBeenCalledTimes(1);
+  });
+
   it("aborts an outstanding password challenge on local logout and ignores late proof", async () => {
     const auth = await mountController();
     const proof = deferred<string>();
