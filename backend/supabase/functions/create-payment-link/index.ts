@@ -110,8 +110,13 @@ Deno.serve(async (request) => {
       Authorization: "Basic " + btoa(keyId + ":" + keySecret),
       "Content-Type": "application/json",
     };
-    const lookup = async (): Promise<Link | null> => {
-      const result = await checkedJson(links + "?reference_id=" + reference, { headers: providerHeaders });
+    const lookup = async (afterCancel = false): Promise<Link | null> => {
+      const result = await checkedJson(links + "?reference_id=" + reference, { headers: providerHeaders })
+        .catch(error => {
+          if (afterCancel) return null;
+          throw error;
+        });
+      if (afterCancel && result === null) return null;
       if (!Array.isArray(result?.payment_links) || result.payment_links.length > 1 ||
           (result.payment_links.length && !result.payment_links[0]?.id)) throw new Error("Ambiguous lookup");
       return result.payment_links[0] ?? null;
@@ -125,6 +130,14 @@ Deno.serve(async (request) => {
         ["created", "paid", "expired", "cancelled"].includes(value.status) &&
         value.amount_paid === (value.status === "paid" ? plan.amountPaise : 0);
     }
+
+    const confirmBinding = async (linkId: string, status: string, checkoutUrl: string | null) => {
+      const rows = await checkedJson(environment.restUrl + "/payment_orders?select=id,status,provider_link_id,provider_reference,checkout_url&id=eq." +
+        orderId + "&user_id=eq." + encodeURIComponent(subject), { headers });
+      const row = Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
+      if (row?.id !== orderId || row.provider_reference !== reference || row.provider_link_id !== linkId ||
+          row.status !== status || row.checkout_url !== checkoutUrl) throw new Error("Unconfirmed binding");
+    };
 
     // Recover before issuing another POST. Never mint a replacement reference
     // for an uncertain create, even after a process restart.
@@ -153,8 +166,13 @@ Deno.serve(async (request) => {
       await checkedJson(links + "/" + original + "/cancel", {
         method: "POST", headers: providerHeaders,
       }).catch(() => null);
-      link = await lookup();
-      if (!matches(link) || original !== link.id || link.status === "created") throw new Error("Cancellation pending");
+      link = await lookup(true);
+      if (link && (!matches(link) || original !== link.id)) throw new Error("Cancellation mismatch");
+      if (!link || link.status === "created") {
+        // A signed webhook may have committed before the provider lookup caught up.
+        await confirmBinding(original, "cancelled", null);
+        return jsonResponse(request, { orderId, status: "cancelled" });
+      }
     }
     if (link.status === "created" && (typeof link.short_url !== "string" ||
         !/^https:\/\/(?:rzp\.io|pages\.razorpay\.com)\/[A-Za-z0-9_/?=&.-]+$/u.test(link.short_url) ||
@@ -176,11 +194,7 @@ Deno.serve(async (request) => {
     if (result?.id !== orderId || result.link !== link.id || result.status !== expected) {
       // A commit can succeed even when PostgREST times out. Read back the
       // exact binding. Never mark it failed or cancel based on transport alone.
-      const rows = await checkedJson(environment.restUrl + "/payment_orders?select=id,status,provider_link_id,provider_reference,checkout_url&id=eq." +
-        orderId + "&user_id=eq." + encodeURIComponent(subject), { headers });
-      const row = Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
-      if (row?.id !== orderId || row.provider_reference !== reference || row.provider_link_id !== link.id ||
-          row.status !== expected || row.checkout_url !== url) throw new Error("Unconfirmed binding");
+      await confirmBinding(link.id, expected, url);
     }
     if (target && (link.status === "cancelled" || link.status === "expired")) {
       return jsonResponse(request, { orderId, status: link.status });
