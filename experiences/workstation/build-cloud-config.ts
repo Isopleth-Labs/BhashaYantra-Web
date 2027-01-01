@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { validatePublicSupabaseConfig } from "./src/domain/accounts/public-cloud-config.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -22,18 +21,28 @@ export function assertBuildCloudConfig(values: Environment, release: Environment
   const url = values.VITE_SUPABASE_URL;
   const key = values.VITE_SUPABASE_PUBLISHABLE_KEY;
   const target = release.BHASHAYANTRA_AUTH_TARGET;
-  const expected = release.BHASHAYANTRA_V2_AUTH_SHA256;
+  const manifest = release.BHASHAYANTRA_V2_AUTH_MANIFEST;
   const origin = release.BHASHAYANTRA_WEB_ORIGIN;
-  if (!url && !key && !authKey && !otpKey && target === undefined && expected === undefined && origin === undefined) return null;
+  if (!url && !key && !authKey && !otpKey && target === undefined && manifest === undefined && origin === undefined) return null;
   const valid = validatePublicSupabaseConfig(url, key);
   if (!valid) throw new Error("Browser cloud configuration must use a valid HTTPS hosted project URL and publishable key only. Values are not printed.");
   if (target !== "v2" || !authKey || !otpKey || !origin || !/^https:\/\/[a-z0-9.-]+$/.test(origin)
     || new URL(origin).origin !== origin) {
     throw new Error("Connected builds require the V2 target, its HTTPS origin and both Turnstile site keys.");
   }
-  // The trusted release job supplies this pin independently of Vite's inputs.
-  // Bind both widget roles in order so swapping otherwise valid keys fails.
-  const digest = createHash("sha256").update(JSON.stringify([target, origin, valid.url, valid.publishableKey, authKey, otpKey])).digest("hex");
-  if (digest !== expected) throw new Error("Public authentication configuration does not match the approved V2 release.");
+  // Compare public identifiers with the independently approved V2 inventory.
+  // Neither widget secret belongs in this build.
+  const actual = { target, origin, supabaseOrigin: valid.url, publishableKey: valid.publishableKey,
+    authSiteKey: authKey, otpSiteKey: otpKey };
+  let approved: Record<string, unknown>;
+  try {
+    approved = JSON.parse(manifest ?? "");
+  } catch {
+    throw new Error("Missing or invalid V2 public authentication manifest.");
+  }
+  if (!approved || typeof approved !== "object" || Object.keys(approved).length !== Object.keys(actual).length
+    || Object.entries(actual).some(([name, value]) => !Object.hasOwn(approved, name) || approved[name] !== value)) {
+    throw new Error("Public authentication configuration does not match the approved V2 release.");
+  }
   return valid;
 }

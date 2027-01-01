@@ -4,9 +4,9 @@ This branch is for V2 review only. Keep V1 on its separately approved frontend a
 
 ## Connected build gate
 
-Use a protected V2 release environment. Supply `BHASHAYANTRA_AUTH_TARGET=v2`, the canonical HTTPS `BHASHAYANTRA_WEB_ORIGIN` without a trailing slash, and a separately approved `BHASHAYANTRA_V2_AUTH_SHA256` through the build process. Keep those fields outside the browser environment. Vite and the offline preflight both check the same pin. A preflight origin override must also match.
+Use a protected V2 release environment. Supply `BHASHAYANTRA_AUTH_TARGET=v2`, the canonical HTTPS `BHASHAYANTRA_WEB_ORIGIN` without a trailing slash, and a separately approved `BHASHAYANTRA_V2_AUTH_MANIFEST` through the build process. Keep those fields outside the browser environment. Vite and the offline preflight both check the same manifest. A preflight origin override must also match.
 
-For the pin, independently verify the target Worker, Supabase project URL and publishable key, and the two managed widgets with their assigned roles and hostname. From that reviewed inventory, compute the lowercase SHA-256 hex digest of UTF-8 `JSON.stringify(["v2", origin, supabaseOrigin, publishableKey, authSiteKey, otpSiteKey])`. Use neither secret key. Keep the digest with the protected release record, separate from the Vite inputs. Never derive the expected value from the current build inputs at build time. A change of project, origin or widget requires a new review. This detects configuration drift, not a compromised build environment or incorrect provider settings.
+Independently verify the target Worker, Supabase project URL and publishable key, and the two managed widgets with their assigned roles and hostname. Record exactly six public fields in a JSON object with keys `target` (value `v2`), `origin`, `supabaseOrigin`, `publishableKey`, `authSiteKey` and `otpSiteKey`. Use neither secret key. Keep the manifest with the protected release record, separate from the Vite inputs. Never derive it from the current build inputs at build time. A change of project, origin or widget requires a new review. This detects configuration drift, not a compromised build environment or incorrect provider settings.
 
 ## Trust boundaries
 

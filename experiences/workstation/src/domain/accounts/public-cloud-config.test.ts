@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { assertBuildCloudConfig } from "../../../build-cloud-config.ts";
 
@@ -13,7 +12,9 @@ describe("public cloud build policy", () => {
   const fields = { ...cloud, ...keys };
   const release = {
     BHASHAYANTRA_AUTH_TARGET: "v2", BHASHAYANTRA_WEB_ORIGIN: origin,
-    BHASHAYANTRA_V2_AUTH_SHA256: createHash("sha256").update(JSON.stringify(["v2", origin, url, publicKey, auth, otp])).digest("hex"),
+    BHASHAYANTRA_V2_AUTH_MANIFEST: JSON.stringify({
+      target: "v2", origin, supabaseOrigin: url, publishableKey: publicKey, authSiteKey: auth, otpSiteKey: otp,
+    }),
   };
   it("allows an offline build or the independently pinned V2 configuration", () => {
     expect(assertBuildCloudConfig({})).toBeNull();
@@ -27,7 +28,8 @@ describe("public cloud build policy", () => {
   it("rejects the wrong target, origin, project, public key or widget roles before bundling", () => {
     for (const change of [
       { BHASHAYANTRA_AUTH_TARGET: "v1" }, { BHASHAYANTRA_WEB_ORIGIN: "https://other.example.test" },
-      { BHASHAYANTRA_V2_AUTH_SHA256: undefined },
+      { BHASHAYANTRA_V2_AUTH_MANIFEST: undefined }, { BHASHAYANTRA_V2_AUTH_MANIFEST: "{" },
+      { BHASHAYANTRA_V2_AUTH_MANIFEST: "null" }, { BHASHAYANTRA_V2_AUTH_MANIFEST: "{}" },
     ]) expect(() => assertBuildCloudConfig(fields, { ...release, ...change })).toThrow();
     for (const change of [
       { VITE_SUPABASE_URL: "https://zzzzzzzzzzzzzzzzzzzz.supabase.co" },
