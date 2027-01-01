@@ -41,11 +41,33 @@ export function captureSessionRevision() {
     && previous === (workstationStorageKey && authSessionStorage.getItem(workstationStorageKey));
 }
 
+// Another tab's private login changes the shared revision without replacing
+// our sessionStorage grant. Never ignore a remembered replacement or a
+// change to the actual private slot. Publication and logout stay fully fenced.
+function captureSdkOwnership() {
+  const key = workstationStorageKey;
+  const stored = key && authSessionStorage.getItem(key);
+  if (!key || !stored || authSessionStorage.hasRememberedSession(key)) return captureSessionRevision();
+  return () => !authSessionStorage.hasRememberedSession(key) && authSessionStorage.getItem(key) === stored;
+}
+
+// A token-bearing SDK event can originate on another tab's channel. It
+// cannot select the displayed account independently of this tab's storage.
+export function isStoredSession(session: Session) {
+  const raw = workstationStorageKey && authSessionStorage.getItem(workstationStorageKey);
+  if (!raw || !session.access_token) return false;
+  try {
+    return JSON.parse(raw)?.access_token === session.access_token;
+  } catch {
+    return false;
+  }
+}
+
 // Scope the ownership snapshot to the main SDK's auth operation. This SDK
 // lock is local to the client; only commit() takes the cross-tab Web Lock.
 let mainOperation: { current: () => boolean } | undefined;
 async function mainAuthOperation<R>(_name: string, _timeout: number, run: () => Promise<R>) {
-  mainOperation = { current: captureSessionRevision() };
+  mainOperation = { current: captureSdkOwnership() };
   try {
     return await run();
   } finally {
@@ -65,7 +87,7 @@ async function writeMainStorage(key: string, write: () => void, saving: boolean)
     write();
   }, key === workstationStorageKey ? "session" : false, () => {
     // SDK cleanup removes the session and its metadata in separate steps.
-    if (operation) operation.current = captureSessionRevision();
+    if (operation) operation.current = captureSdkOwnership();
   });
 }
 
@@ -93,7 +115,8 @@ async function grantId(stored: string | null) {
 async function saveMainStorage(key: string, value: string) {
   const id = key === workstationStorageKey ? await grantId(authSessionStorage.getItem(key)) : null;
   return writeMainStorage(key, () => authSessionStorage.setItem(key, id
-    ? JSON.stringify({ ...JSON.parse(value), workstationGrantId: id }) : value), true);
+    ? JSON.stringify({ ...JSON.parse(value), workstationGrantId: id }) : value,
+    key === workstationStorageKey ? authSessionStorage.hasRememberedSession(key) : undefined), true);
 }
 
 export const supabase: SupabaseClient | null = publicConfig && workstationStorageKey
@@ -193,20 +216,25 @@ export async function publishVerifiedSession(session: Session, remember: boolean
   if (!publicConfig || !workstationStorageKey || !current() || !globalThis.navigator?.locks) {
     throw new Error("Secure session publication unavailable");
   }
+  // Suppress shared SIGNED_IN broadcasts for tab-only grants. If publication
+  // displaces a remembered grant, notify peers of its removal without tokens.
+  const slot = workstationStorageKey;
+  const channel = remember ? slot : "bhashayantra-web-private-" + crypto.randomUUID();
+  const displacesShared = !remember && authSessionStorage.hasRememberedSession(slot);
   const publisher = createClient(publicConfig.url, publicConfig.publishableKey, {
     auth: {
-      storageKey: workstationStorageKey, persistSession: true, skipAutoInitialize: true,
+      storageKey: channel, persistSession: true, skipAutoInitialize: true,
       autoRefreshToken: false, detectSessionInUrl: false,
       storage: {
         getItem: () => null,
         removeItem: () => {},
         setItem: (key, value) => commit(() => {
           const next = JSON.parse(value);
-          if (key !== workstationStorageKey || !current() || next.access_token !== session.access_token
+          if (key !== channel || !current() || next.access_token !== session.access_token
             || next.user?.id !== session.user.id) throw new Error("Session changed before publication");
           setRememberSessionPreference(remember);
-          authSessionStorage.setItem(key, JSON.stringify({ ...next, workstationGrantId: crypto.randomUUID() }));
-        }),
+          authSessionStorage.setItem(slot, JSON.stringify({ ...next, workstationGrantId: crypto.randomUUID() }));
+        }, displacesShared ? "logout" : "session"),
       },
     },
   });

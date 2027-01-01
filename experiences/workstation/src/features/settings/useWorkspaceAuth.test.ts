@@ -59,6 +59,7 @@ vi.mock("react", () => ({
 vi.mock("react/jsx-runtime", () => ({ jsx: (_type: unknown, props: unknown) => ({ props }) }));
 vi.mock("@/data/supabase/client", () => ({
   isSupabaseConfigured: true,
+  isStoredSession: vi.fn(() => true),
   subscribeWorkstationLogout: (listener: NonNullable<typeof mocks.peerLogout>) => {
     mocks.peerLogout = listener;
     return () => { mocks.peerLogout = null; };

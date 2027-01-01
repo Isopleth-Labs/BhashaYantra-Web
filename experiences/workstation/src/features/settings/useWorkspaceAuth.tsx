@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { requestChallenge, type ChallengeIntent } from "@/features/auth/turnstile";
 
-import { captureSessionRevision, publishVerifiedSession, signOutCapturedSession, clearWorkstationSessionStorage, createOtpAuthClient, isSupabaseConfigured, subscribeWorkstationLogout, supabase } from "@/data/supabase/client";
+import { captureSessionRevision, publishVerifiedSession, signOutCapturedSession, clearWorkstationSessionStorage, createOtpAuthClient, isStoredSession, isSupabaseConfigured, subscribeWorkstationLogout, supabase } from "@/data/supabase/client";
 import { setAccountStorageScope } from "@/data/browser-storage";
 import {
   hasProductAccess,
@@ -335,7 +335,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       if (!canHydrateAutomatically(session)) return;
       const relevant = () => active && current() && notification === notificationGeneration.current;
       window.setTimeout(() => {
-        if (!relevant() || !canHydrateAutomatically(session)) return;
+        if (!relevant() || !canHydrateAutomatically(session) || (session && !isStoredSession(session))) return;
         void hydrateSession(session);
         // The shared logout clears the old account first. Never restore an
         // uncovered tab-only account without the normal claims verification.

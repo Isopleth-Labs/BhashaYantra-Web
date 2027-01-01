@@ -83,10 +83,10 @@ describe("browser public Supabase configuration", () => {
         authSessionStorage.removeItem(key);
         const current = client.captureSessionRevision();
         mocks.createClient.mockImplementationOnce((...args: unknown[]) => {
-          const { auth: { storage } } = args[2] as { auth: { storage: Storage } };
+          const { auth: { storage, storageKey } } = args[2] as { auth: { storage: Storage; storageKey: string } };
           return { options: args[2], auth: {
             dispose,
-            setSession: () => storage.setItem(key, JSON.stringify(next)),
+            setSession: () => storage.setItem(storageKey, JSON.stringify(next)),
             signOut: () => storage.removeItem(key),
           } };
         });
@@ -204,6 +204,52 @@ describe("session changes with the installed Supabase SDK", () => {
     expect(JSON.parse(authSessionStorage.getItem(key)!)).toMatchObject({ user: successor.user });
     expect(broadcasts.filter(({ event }) => event === "TOKEN_REFRESHED" || event === "SIGNED_OUT")).toEqual([]);
     expect((await concurrent).data.session?.user.id).toBe(successor.user.id);
+  });
+
+  it.each([false, true])("fences an in-flight tab-only refresh by its own slot (peer remembers: %s)", async remember => {
+    vi.stubGlobal("navigator", { locks: { request: async (_name: string, write: () => void) => write() } });
+    const shared = new Map<string, string>();
+    const localStorage = {
+      getItem: (name: string) => shared.get(name) ?? null,
+      setItem: (name: string, value: string) => shared.set(name, value),
+      removeItem: (name: string) => shared.delete(name),
+    };
+    vi.stubGlobal("window", { localStorage, addEventListener() {}, removeEventListener() {} });
+    const successor = session({ ...user, id: "peer" }, 3600, "peer");
+    const rotated = session(user, 7200, "rotated");
+    let finish!: (result: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.endsWith("/user")) return Response.json(successor.user);
+      if (url.endsWith("/token?grant_type=refresh_token")) return new Promise<Response>(resolve => { finish = resolve; });
+      throw new Error("Unexpected auth request");
+    }));
+    const origin = await import("./client");
+    const storage = await import("./auth-session-storage");
+    await origin.supabase!.auth.getSession();
+    storage.setRememberSessionPreference(false);
+    storage.authSessionStorage.setItem(key, JSON.stringify(session(user, 3600, "original")));
+    const refreshing = origin.supabase!.auth.refreshSession();
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    vi.resetModules();
+    const peer = await import("./client");
+    const peerStorage = await import("./auth-session-storage");
+    try {
+      await peer.supabase!.auth.getSession();
+      expect(peerStorage.authSessionStorage.getItem(key)).toBeNull();
+      expect((await peer.publishVerifiedSession(successor, remember, peer.captureSessionRevision())).error).toBeNull();
+      expect(origin.isStoredSession(successor)).toBe(remember);
+      expect(peer.isStoredSession(successor)).toBe(true);
+      expect(broadcasts.some(item => item.channel === key && item.event === "SIGNED_IN")).toBe(remember);
+      finish(Response.json(rotated));
+      const result = await refreshing;
+      if (remember) expect(result.error).toBeTruthy();
+      else expect(result.error).toBeNull();
+      expect(JSON.parse(storage.authSessionStorage.getItem(key)!).refresh_token)
+        .toBe(remember ? successor.refresh_token : rotated.refresh_token);
+      expect(JSON.parse(peerStorage.authSessionStorage.getItem(key)!).refresh_token).toBe(successor.refresh_token);
+    } finally {
+      await origin.supabase!.auth.dispose();
+    }
   });
 
   it("revokes an expiring captured grant without broadcasting it or removing the successor", async () => {

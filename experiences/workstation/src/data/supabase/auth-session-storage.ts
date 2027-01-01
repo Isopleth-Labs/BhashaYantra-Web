@@ -31,10 +31,10 @@ export const authSessionStorage = {
       ?? browserStorage("session").getItem(authKey(key))
       ?? null;
   },
-  setItem(key: string, value: string) {
+  setItem(key: string, value: string, remember = shouldRememberSession()) {
     const persistent = browserStorage("local");
     const temporary = browserStorage("session");
-    if (shouldRememberSession()) {
+    if (remember) {
       persistent.setItem(authKey(key), value);
       temporary.removeItem(authKey(key));
       return;
