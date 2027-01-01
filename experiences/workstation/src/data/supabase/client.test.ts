@@ -59,4 +59,42 @@ describe("browser public Supabase configuration", () => {
     expect(firstOptions.auth).not.toHaveProperty("storage");
     expect(firstOptions.auth.storageKey).not.toBe(secondOptions.auth.storageKey);
   });
+
+  it("rechecks session ownership inside the publication and logout lock", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://abcdefghijklmnopqrst.supabase.co");
+    vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_synthetic_public_fixture");
+    const client = await import("./client");
+    const { authSessionStorage } = await import("./auth-session-storage");
+    const key = "sb-abcdefghijklmnopqrst-auth-token";
+    const next = { access_token: ["synthetic", "grant"].join("-"), user: { id: "student" } };
+    const successor = JSON.stringify({ user: { id: "other" } });
+    const dispose = vi.fn();
+    const request = vi.fn((_name: string, write: () => void) => {
+      authSessionStorage.setItem(key, successor);
+      write();
+    });
+    vi.stubGlobal("navigator", { locks: { request } });
+    try {
+      for (const operation of ["publish", "logout"]) {
+        authSessionStorage.removeItem(key);
+        const current = client.captureSessionRevision();
+        mocks.createClient.mockImplementationOnce((...args: unknown[]) => {
+          const { auth: { storage } } = args[2] as { auth: { storage: Storage } };
+          return { options: args[2], auth: {
+            dispose,
+            setSession: () => storage.setItem(key, JSON.stringify(next)),
+            signOut: () => storage.removeItem(key),
+          } };
+        });
+        const pending = operation === "logout" ? client.signOutCapturedSession(current)
+          : client.publishVerifiedSession(next as Parameters<typeof client.publishVerifiedSession>[0], false, current);
+        await expect(pending).rejects.toThrow("Session changed");
+        expect(authSessionStorage.getItem(key)).toBe(successor);
+      }
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(dispose).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
