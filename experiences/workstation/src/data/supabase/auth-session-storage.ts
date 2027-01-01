@@ -23,6 +23,9 @@ export function setRememberSessionPreference(remember: boolean) {
  * reserved raw namespace is independent of account-scoped workspace storage.
  */
 export const authSessionStorage = {
+  hasRememberedSession(key: string) {
+    return browserStorage("local").getItem(authKey(key)) !== null;
+  },
   getItem(key: string) {
     return browserStorage("local").getItem(authKey(key))
       ?? browserStorage("session").getItem(authKey(key))

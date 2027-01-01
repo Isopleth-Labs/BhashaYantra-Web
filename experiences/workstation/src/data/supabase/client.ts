@@ -129,15 +129,15 @@ export function clearWorkstationSessionStorage(current: () => boolean) {
 }
 
 // The revision write is visible to other tabs only after the guarded clear.
-// Ignore delayed notices after a replacement or when this tab has its own session.
-export function subscribeWorkstationLogout(onLogout: (current: () => boolean) => void) {
+// Ignore replacements, but reconcile a private session uncovered by the clear.
+export function subscribeWorkstationLogout(onLogout: (current: () => boolean, hasTabSession: boolean) => void) {
   const storageKey = workstationStorageKey;
   if (!storageKey) return () => {};
   const local = getRawBrowserStorage("local");
   const listener = ({ key, newValue }: StorageEvent) => {
     if (key !== revisionKey || !newValue?.startsWith(logoutRevisionPrefix)) return;
-    const current = () => local.getItem(revisionKey) === newValue && authSessionStorage.getItem(storageKey) === null;
-    if (current()) onLogout(current);
+    const current = () => local.getItem(revisionKey) === newValue && !authSessionStorage.hasRememberedSession(storageKey);
+    if (current()) onLogout(current, authSessionStorage.getItem(storageKey) !== null);
   };
   window.addEventListener("storage", listener);
   return () => window.removeEventListener("storage", listener);

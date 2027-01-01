@@ -304,7 +304,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     }).catch(() => {
       if (active && startupNotification === notificationGeneration.current && canHydrateAutomatically(null)) void hydrateSession(null);
     });
-    const handleAuthChange = (event: AuthChangeEvent, session: Session | null, current = () => true) => {
+    const handleAuthChange = (event: AuthChangeEvent, session: Session | null, current = () => true, hasTabSession = false) => {
       const notification = ++notificationGeneration.current;
       if (!active) return;
       // The provider survives a form remount. A different remembered session
@@ -333,12 +333,22 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
         return;
       }
       if (!canHydrateAutomatically(session)) return;
+      const relevant = () => active && current() && notification === notificationGeneration.current;
       window.setTimeout(() => {
-        if (active && current() && notification === notificationGeneration.current && canHydrateAutomatically(session)) void hydrateSession(session);
+        if (!relevant() || !canHydrateAutomatically(session)) return;
+        void hydrateSession(session);
+        // The shared logout clears the old account first. Never restore an
+        // uncovered tab-only account without the normal claims verification.
+        if (hasTabSession) {
+          void supabase?.auth.getSession().then(({ data }) => {
+            if (relevant() && data.session && canHydrateAutomatically(data.session)) void hydrateSession(data.session);
+          }).catch(() => { /* Remain signed out on a failed session read. */ });
+        }
       }, 0);
     };
     const { data: listener } = supabase.auth.onAuthStateChange(handleAuthChange);
-    const unsubscribeLogout = subscribeWorkstationLogout(current => handleAuthChange("SIGNED_OUT", null, current));
+    const unsubscribeLogout = subscribeWorkstationLogout((current, hasTabSession) =>
+      handleAuthChange("SIGNED_OUT", null, current, hasTabSession));
     return () => {
       active = false;
       captcha.current?.abort();

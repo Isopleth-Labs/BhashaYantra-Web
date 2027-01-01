@@ -233,7 +233,7 @@ describe("session changes with the installed Supabase SDK", () => {
     expect(broadcasts.filter(({ channel }) => channel === key).map(({ event }) => event)).toEqual(["SIGNED_IN"]);
   });
 
-  it.each(["unchanged", "rotated", "same-user login", "replacement before delivery"] as const)(
+  it.each(["unchanged", "rotated", "same-user login", "replacement before delivery", "tab-only fallback"] as const)(
     "delivers guarded logout to a peer tab (%s)", async scenario => {
     const peerWindow = new EventTarget();
     const pending: Event[] = [];
@@ -268,6 +268,11 @@ describe("session changes with the installed Supabase SDK", () => {
     vi.resetModules();
     vi.stubGlobal("window", Object.assign(peerWindow, { localStorage }));
     const peer = await import("./client");
+    const surviving = session({ ...user, id: "private-tab" }, 3600, "private-tab");
+    if (scenario === "tab-only fallback") {
+      const { getRawBrowserStorage } = await import("../browser-storage");
+      getRawBrowserStorage("session").setItem("bhashayantra:web:auth:" + key, JSON.stringify(surviving));
+    }
     const notified = vi.fn<(current: () => boolean) => void>();
     const unsubscribe = peer.subscribeWorkstationLogout(notified);
     duringLogout = async () => {
@@ -288,7 +293,11 @@ describe("session changes with the installed Supabase SDK", () => {
         expect(notified).toHaveBeenCalledTimes(1);
         const [current] = notified.mock.calls[0]!;
         expect(current()).toBe(true);
-        expect((await peer.supabase!.auth.getSession()).data.session).toBeNull();
+        const remaining = (await peer.supabase!.auth.getSession()).data.session;
+        if (scenario === "tab-only fallback") {
+          expect(notified).toHaveBeenCalledWith(current, true);
+          expect(remaining?.user.id).toBe(surviving.user.id);
+        } else expect(remaining).toBeNull();
         authSessionStorage.setItem(key, JSON.stringify(successor));
         expect(current()).toBe(false);
       }

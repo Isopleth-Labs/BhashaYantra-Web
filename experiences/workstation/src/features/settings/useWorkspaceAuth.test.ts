@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   effects: [] as (() => void | (() => void))[],
   cleanup: [] as (() => void)[],
   listener: null as null | ((event: string, session: unknown) => void),
-  peerLogout: null as null | ((current: () => boolean) => void),
+  peerLogout: null as null | ((current: () => boolean, hasTabSession?: boolean) => void),
   currentSession: null as null | { access_token: string; user: { id: string } },
   otpCurrentSession: null as null | { access_token: string; refresh_token: string; user: { id: string } },
   scope: "guest" as string,
@@ -845,6 +845,26 @@ describe("browser authentication lifecycle", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect((await renderController()).identity?.userId).toBe(superseded ? session.user.id : undefined);
     expect(mocks.scope).toBe(superseded ? session.user.id : "guest");
+  });
+
+  it("drops the shared workspace before verifying the surviving tab-only session", async () => {
+    mocks.currentSession = session;
+    await mountController();
+    expect((await renderController()).identity?.userId).toBe("account-a");
+    const remaining = { access_token: syntheticToken("private-tab"), user: { id: "account-b" } };
+    const verification = deferred<{ data: { claims: typeof claims }; error: null }>();
+    mocks.currentSession = remaining;
+    mocks.getClaims.mockReturnValueOnce(verification.promise);
+    mocks.peerLogout!(() => true, true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await renderController()).identity).toBeNull();
+    expect(mocks.scope).toBe("guest");
+    verification.resolve({ data: { claims: { ...claims, sub: "account-b" } }, error: null });
+    await flushMicrotasks();
+    expect((await renderController()).identity?.userId).toBe("account-b");
+    expect(mocks.scope).toBe("account-b");
+    expect(mocks.currentSession).toBe(remaining);
+    expect(mocks.signOut).not.toHaveBeenCalled();
   });
 
   it("preserves the challenge across a same-session refocus and accepts its own grant event", async () => {
