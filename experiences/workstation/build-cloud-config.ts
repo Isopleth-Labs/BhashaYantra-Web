@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
 import { validatePublicSupabaseConfig } from "./src/domain/accounts/public-cloud-config.ts";
 
+type Environment = Readonly<Record<string, string | undefined>>;
+
 /** Server/build-only gate, outside src and never imported by the browser. */
-export function assertBuildCloudConfig(values: Readonly<Record<string, string | undefined>>) {
+export function assertBuildCloudConfig(values: Environment, release: Environment = {}) {
   const authKey = values.VITE_TURNSTILE_AUTH_SITE_KEY;
   const otpKey = values.VITE_TURNSTILE_OTP_SITE_KEY;
   if (Object.keys(values).some(key => key.startsWith("VITE_TURNSTILE_")
@@ -18,8 +21,19 @@ export function assertBuildCloudConfig(values: Readonly<Record<string, string | 
   }
   const url = values.VITE_SUPABASE_URL;
   const key = values.VITE_SUPABASE_PUBLISHABLE_KEY;
-  if (!url && !key) return null;
+  const target = release.BHASHAYANTRA_AUTH_TARGET;
+  const expected = release.BHASHAYANTRA_V2_AUTH_SHA256;
+  const origin = release.BHASHAYANTRA_WEB_ORIGIN;
+  if (!url && !key && !authKey && !otpKey && target === undefined && expected === undefined && origin === undefined) return null;
   const valid = validatePublicSupabaseConfig(url, key);
   if (!valid) throw new Error("Browser cloud configuration must use a valid HTTPS hosted project URL and publishable key only. Values are not printed.");
+  if (target !== "v2" || !authKey || !otpKey || !origin || !/^https:\/\/[a-z0-9.-]+$/.test(origin)
+    || new URL(origin).origin !== origin) {
+    throw new Error("Connected builds require the V2 target, its HTTPS origin and both Turnstile site keys.");
+  }
+  // The trusted release job supplies this pin independently of Vite's inputs.
+  // Bind both widget roles in order so swapping otherwise valid keys fails.
+  const digest = createHash("sha256").update(JSON.stringify([target, origin, valid.url, valid.publishableKey, authKey, otpKey])).digest("hex");
+  if (digest !== expected) throw new Error("Public authentication configuration does not match the approved V2 release.");
   return valid;
 }

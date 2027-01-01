@@ -11,9 +11,17 @@ export async function checkOtpCaptcha(token: unknown, intent: keyof typeof actio
   const hostname = Deno.env.get("TURNSTILE_EXPECTED_HOSTNAME")?.trim();
   const origin = Deno.env.get("BHASHAYANTRA_WEB_ORIGIN");
   if (!secret || !hostname || !/^[a-z0-9.-]+$/.test(hostname)
-    || (origin !== undefined && origin !== "https://" + hostname)) return unavailable;
+    || origin !== "https://" + hostname) return unavailable;
 
   try {
+    // Anonymous callers have no trusted identity. A single atomic budget across
+    // instances and intents bounds verifier work even when every proof fails.
+    // Match the issuance ceiling's average rate in short, independent windows.
+    const admission = await consumeRateLimit({
+      namespace: "turnstile-siteverify", identity: "all", limit: 10, windowSeconds: 5,
+    });
+    if (!admission.allowed) return { retryAfterSeconds: admission.retryAfterSeconds };
+
     const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

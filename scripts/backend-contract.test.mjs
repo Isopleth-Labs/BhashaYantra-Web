@@ -64,6 +64,7 @@ const email = 'learner@example.test';
 const userId = '11111111-1111-4111-8111-111111111111';
 const orderId = '22222222-2222-4222-8222-222222222222';
 const syntheticEnvironment = Object.freeze({
+  BHASHAYANTRA_WEB_ORIGIN: 'https://login.example.test',
   TURNSTILE_SECRET_KEY: 'synthetic-siteverify-only',
   TURNSTILE_EXPECTED_HOSTNAME: 'login.example.test',
   UPSTASH_REDIS_REST_URL: cacheUrl,
@@ -147,7 +148,7 @@ function runtime({ network, environment = {}, sdk, abortSignal = AbortSignal, bo
       load(file);
       return handlers.get(file)(request);
     },
-    async invoke(name, body, { method = 'POST', origin = 'http://localhost:5173', authorization, headers = {} } = {}) {
+    async invoke(name, body, { method = 'POST', origin = syntheticEnvironment.BHASHAYANTRA_WEB_ORIGIN, authorization, headers = {} } = {}) {
       const file = `supabase/functions/${name}/index.ts`;
       load(file);
       const request = new Request(`https://edge.example.invalid/${name}`, {
@@ -207,6 +208,7 @@ test('legacy keep-alive authorizes only the configured original header input', a
 
 function otpNetwork({ providerStatus = 201, outage = false, limited = false, cleanupFailure = false,
   dayUsed = 0, dayUnavailable = false, hourLimited = false } = {}) {
+  let verifierUsed = 0;
   const claimed = new Set();
   const store = new Map();
   const attempts = new Map();
@@ -237,6 +239,11 @@ function otpNetwork({ providerStatus = 201, outage = false, limited = false, cle
     assert.equal(typeof script, 'string');
     if (keyCount === 1) {
       const [key, cost, limit, windowSeconds] = args;
+      if (key === 'rate:turnstile-siteverify:all') {
+        if (verifierUsed + cost > limit) return json({ result: [0, verifierUsed, windowSeconds] });
+        verifierUsed += cost;
+        return json({ result: [1, verifierUsed, windowSeconds] });
+      }
       if (key.startsWith('rate:turnstile-otp:')) {
         if (claimed.has(key)) return json({ result: [0, 1, windowSeconds] });
         claimed.add(key);
@@ -284,7 +291,9 @@ test('direct OTP requests require independent proof before challenge creation', 
       assert.equal(app.calls.length, 0);
       const response = await app.invoke('request-email-otp', { ...body, captchaToken: 'opaque-proof' });
       assert.equal(response.status, 202);
-      const [call] = app.calls;
+      const [admission, call] = app.calls;
+      assert.equal(admission.url, cacheUrl);
+      assert.deepEqual(JSON.parse(admission.body).slice(2), [1, 'rate:turnstile-siteverify:all', 1, 10, 5]);
       assert.equal(call.url, siteverify);
       assert.equal(call.method, 'POST');
       assert.equal(call.redirect, 'error');
@@ -301,6 +310,8 @@ test('Turnstile rejects mismatches and fails closed on verifier failures', async
   for (const [label, verify, status, environment] of [
     ['missing secret', null, 503, { TURNSTILE_SECRET_KEY: undefined }],
     ['missing hostname', null, 503, { TURNSTILE_EXPECTED_HOSTNAME: undefined }],
+    ['missing origin', null, 503, { BHASHAYANTRA_WEB_ORIGIN: undefined }],
+    ['wrong deployment origin', null, 503, { BHASHAYANTRA_WEB_ORIGIN: 'https://other.example.test' }],
     ['invalid', () => json({ success: false, 'error-codes': ['invalid-input-response'] }), 403],
     ['expired or reused', () => json({ success: false, 'error-codes': ['timeout-or-duplicate'] }), 403],
     ['wrong action', () => json(validChallenge('otp_recovery')), 403],
@@ -317,10 +328,30 @@ test('Turnstile rejects mismatches and fails closed on verifier failures', async
     const app = runtime({ ...fake, verify, environment });
     const result = await app.invoke('request-email-otp', otpRequest, { origin: null });
     assert.equal(result.status, status);
-    assert.equal(app.calls.length, verify ? 1 : 0);
-    assert.equal(fake.commands.length + fake.messages.length + fake.store.size, 0);
+    assert.deepEqual(app.calls.map(call => call.url), verify ? [cacheUrl, siteverify] : []);
+    assert.deepEqual(fake.commands.map(command => command[3]), verify ? ['rate:turnstile-siteverify:all'] : []);
+    assert.equal(fake.messages.length + fake.store.size, 0);
     assert.doesNotMatch(await result.text(), /private|synthetic-siteverify-only/);
   });
+});
+
+test('distributed invalid proofs share one pre-verification budget independent of caller headers and mail limits', async () => {
+  const fake = otpNetwork();
+  const verify = () => json({ success: false, 'error-codes': ['invalid-input-response'] });
+  const nodes = [runtime({ ...fake, verify }), runtime({ ...fake, verify })];
+  const results = await Promise.all(Array.from({ length: 14 }, (_, i) => nodes[i % 2].invoke('request-email-otp', {
+    ...otpRequest, email: `user${i}@example.test`, username: 'learner', intent: ['sign-in', 'create', 'reset'][i % 3],
+  }, { origin: null, headers: { 'X-Forwarded-For': `192.0.2.${i}`, 'CF-Connecting-IP': `198.51.100.${i}` } })));
+  assert.equal(results.filter(r => r.status === 403).length, 10);
+  const blocked = results.filter(r => r.status === 429);
+  assert.equal(blocked.length, 4);
+  for (const response of blocked) assert.equal(response.headers.get('Retry-After'), '5');
+  const sent = nodes.flatMap(node => node.calls.filter(call => call.url === siteverify));
+  assert.equal(sent.length, 10);
+  for (const call of sent) assert.equal(Object.hasOwn(JSON.parse(call.body), 'remoteip'), false);
+  assert.equal(fake.commands.length, 14);
+  for (const command of fake.commands) assert.deepEqual(command.slice(2), [1, 'rate:turnstile-siteverify:all', 1, 10, 5]);
+  assert.equal(fake.messages.length + fake.store.size, 0);
 });
 
 test('simultaneous positive Siteverify responses can admit only one recipient, including a later replay', async () => {
@@ -334,7 +365,7 @@ test('simultaneous positive Siteverify responses can admit only one recipient, i
   assert.equal((await second.invoke('request-email-otp', request)).status, 403);
   assert.equal(fake.messages.length, 1);
   assert.equal(fake.commands.filter(c => c[3] === 'rate:otp-request-day:all').length, 1);
-  assert.deepEqual(fake.commands[0].slice(4), [1, 1, 300]);
+  assert.deepEqual(fake.commands.find(c => c[3]?.startsWith('rate:turnstile-otp:')).slice(4), [1, 1, 300]);
 });
 const deviceHash = 'a'.repeat(64);
 const currentProfile = overrides => ({
@@ -412,7 +443,7 @@ function accountNetwork({ profile = currentProfile(), devices = [{ user_id: user
 test('all browser-facing handlers answer exact-origin preflight without private operations', async t => {
   for (const name of ['account-me', 'register-device', 'translate-text', 'create-payment-link', 'payment-status', 'request-email-otp', 'verify-email-otp', 'login-with-username']) {
     await t.test(name, async () => {
-      const app = runtime();
+      const app = runtime({ environment: { BHASHAYANTRA_WEB_ORIGIN: undefined } });
       for (const origin of ['http://localhost:5173', 'http://127.0.0.1:5173']) {
         const response = await app.invoke(name, null, { method: 'OPTIONS', origin });
         assert.equal(response.status, 204);
@@ -508,6 +539,22 @@ test('OTP request fails closed on central limiter outage and exposes no provider
   assert.equal(fake.messages.length, 0);
   assert.equal(fake.store.size, 0);
   assert.equal(fake.commands.length, 1);
+  assert.deepEqual(app.calls.map(call => call.url), [cacheUrl]);
+});
+
+test('a lost replay claim acknowledgement after admission and Siteverify cannot issue a code', async () => {
+  const fake = otpNetwork();
+  const app = runtime({ network: call => {
+    const result = fake.network(call);
+    if (fake.commands.at(-1)[3].startsWith('rate:turnstile-otp:')) throw new Error('lost response');
+    return result;
+  } });
+  const request = { ...otpRequest };
+  const response = await app.invoke('request-email-otp', request);
+  assert.equal(response.status, 503);
+  assert.deepEqual(app.calls.map(call => call.url), [cacheUrl, siteverify, cacheUrl]);
+  assert.equal((await runtime(fake).invoke('request-email-otp', request)).status, 403);
+  assert.equal(fake.messages.length + fake.store.size, 0);
 });
 
 test('missing rate-limit credentials fail closed without trying another provider', async () => {
@@ -515,7 +562,7 @@ test('missing rate-limit credentials fail closed without trying another provider
   const response = await app.invoke('request-email-otp', otpRequest);
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { error: 'Service temporarily unavailable' });
-  assert.deepEqual(app.calls.map(call => call.url), [siteverify]);
+  assert.deepEqual(app.calls, []);
 });
 
 test('OTP global limit returns Retry-After and never reaches sender/challenge writes', async () => {
@@ -524,8 +571,8 @@ test('OTP global limit returns Retry-After and never reaches sender/challenge wr
   assert.equal(response.status, 429);
   assert.equal(response.headers.get('Retry-After'), '37');
   assert.equal(fake.messages.length, 0);
-  assert.equal(fake.commands.length, 2);
-  assert.equal(fake.commands[1][3], 'rate:otp-request-global:all');
+  assert.equal(fake.commands.length, 3);
+  assert.equal(fake.commands[2][3], 'rate:otp-request-global:all');
 });
 
 test('synthetic provider acceptance returns only a challenge reference; resending observes cooldown', async () => {
@@ -1918,7 +1965,7 @@ test('malformed central limiter decisions never grant OTP sends or service-role 
         const response = await app.invoke(name, name === 'request-email-otp' ? otpRequest : { deviceHash }, { authorization: `Bearer ${token()}` });
         assert.equal(response.status, 503);
         assert.deepEqual(await response.json(), { error: 'Service temporarily unavailable' });
-        assert.equal(app.calls.some(call => /api\.brevo|\/rpc\//.test(call.url)), false);
+        assert.equal(app.calls.some(call => call.url === siteverify || /api\.brevo|\/rpc\//.test(call.url)), false);
         assert.equal(app.sdkCalls.length, 0);
       }
     });
@@ -1930,7 +1977,7 @@ test('integer-string central limiter results retain the existing Redis protocol 
   const app = runtime({ network: call => {
     if (call.url === cacheUrl) {
       const command = JSON.parse(call.body);
-      if (command[0] === 'EVAL' && command[2] === 1) return json({ result: ['1', String(command[4]), '60'] });
+      if (command[0] === 'EVAL' && command[2] === 1) return json({ result: ['1', String(command[4]), String(command[6])] });
     }
     return fake.network(call);
   } });

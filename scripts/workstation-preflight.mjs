@@ -5,7 +5,7 @@ import { assertBuildCloudConfig } from '../experiences/workstation/build-cloud-c
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const argument = process.argv.find(value => value.startsWith('--origin='));
-const originValue = argument?.slice('--origin='.length) ?? 'http://localhost:5173';
+const originValue = argument?.slice('--origin='.length) ?? process.env.BHASHAYANTRA_WEB_ORIGIN ?? 'http://localhost:5173';
 const online = process.argv.includes('--online');
 
 async function preflight() {
@@ -20,8 +20,8 @@ async function preflight() {
   const fileValues = loadEnv('production', path.join(root, 'experiences/workstation'), ['VITE_SUPABASE_', 'VITE_TURNSTILE_']);
   const processValues = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^VITE_(SUPABASE|TURNSTILE)_/.test(key)));
   const values = { ...fileValues, ...processValues };
-  const config = assertBuildCloudConfig(values);
-  if (config && !values.VITE_TURNSTILE_AUTH_SITE_KEY) throw new Error('Missing public Turnstile site keys');
+  const config = assertBuildCloudConfig(values, process.env);
+  if (config && origin.origin !== process.env.BHASHAYANTRA_WEB_ORIGIN) throw new Error('Unexpected release origin');
   if (!config) {
     console.log(JSON.stringify({ configured: false, checks: [], status: 'missing-public-backend-configuration' }, null, 2));
     process.exitCode = 1;

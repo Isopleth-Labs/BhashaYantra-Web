@@ -24,6 +24,9 @@ Deno.serve(async (request) => {
     if (displayName.length > 80) return jsonResponse(request, { error: "Invalid display name" }, 400);
 
     const verification = await checkOtpCaptcha(body.captchaToken, body.intent);
+    if (typeof verification === "object") return jsonResponse(request, { error: "Too many requests. Try again later." }, 429, {
+      "Retry-After": String(verification.retryAfterSeconds),
+    });
     if (verification === "unavailable") return jsonResponse(request, { error: "Service temporarily unavailable" }, 503);
     if (verification !== "verified") return jsonResponse(request, { error: "Complete a fresh security check and try again." }, 403);
     const challenge = await createOtpChallenge({ email, intent: body.intent, role: body.role, username, displayName });

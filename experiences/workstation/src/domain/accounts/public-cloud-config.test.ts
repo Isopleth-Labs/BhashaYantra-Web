@@ -1,21 +1,41 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { assertBuildCloudConfig } from "../../../build-cloud-config.ts";
 
 const url = "https://abcdefghijklmnopqrst.supabase.co";
 const publicKey = ["sb", "publishable", "evaluation-only-0123456789"].join("_");
 describe("public cloud build policy", () => {
-  it("requires separate public keys when Turnstile is configured", () => {
-    const auth = "0x" + "A".repeat(22);
-    const otp = "0x" + "B".repeat(22);
-    const fields = { VITE_TURNSTILE_AUTH_SITE_KEY: auth, VITE_TURNSTILE_OTP_SITE_KEY: otp };
-    expect(() => assertBuildCloudConfig(fields)).not.toThrow();
-    expect(() => assertBuildCloudConfig({ ...fields, VITE_TURNSTILE_OTP_SITE_KEY: auth })).toThrow();
-    expect(() => assertBuildCloudConfig({ ...fields, VITE_TURNSTILE_AUTH_SITE_KEY: "" })).toThrow();
-    expect(() => assertBuildCloudConfig({ ...fields, ["VITE_" + "TURNSTILE_SECRET"]: "private" })).toThrow();
-  });
-  it("allows an unconfigured build or documented public pair", () => {
+  const auth = "0x" + "A".repeat(22);
+  const otp = "0x" + "B".repeat(22);
+  const origin = "https://isolated.example.test";
+  const cloud = { VITE_SUPABASE_URL: url, VITE_SUPABASE_PUBLISHABLE_KEY: publicKey };
+  const keys = { VITE_TURNSTILE_AUTH_SITE_KEY: auth, VITE_TURNSTILE_OTP_SITE_KEY: otp };
+  const fields = { ...cloud, ...keys };
+  const release = {
+    BHASHAYANTRA_AUTH_TARGET: "v2", BHASHAYANTRA_WEB_ORIGIN: origin,
+    BHASHAYANTRA_V2_AUTH_SHA256: createHash("sha256").update(JSON.stringify(["v2", origin, url, publicKey, auth, otp])).digest("hex"),
+  };
+  it("allows an offline build or the independently pinned V2 configuration", () => {
     expect(assertBuildCloudConfig({})).toBeNull();
-    expect(assertBuildCloudConfig({ VITE_SUPABASE_URL: url, VITE_SUPABASE_PUBLISHABLE_KEY: publicKey })).toEqual({ url, publishableKey: publicKey });
+    expect(assertBuildCloudConfig(fields, release)).toEqual({ url, publishableKey: publicKey });
+    for (const partial of [{}, cloud, keys, { ...fields, VITE_TURNSTILE_AUTH_SITE_KEY: "" }]) {
+      expect(() => assertBuildCloudConfig(partial, release)).toThrow();
+    }
+    expect(() => assertBuildCloudConfig(cloud)).toThrow();
+    expect(() => assertBuildCloudConfig(fields)).toThrow();
+  });
+  it("rejects the wrong target, origin, project, public key or widget roles before bundling", () => {
+    for (const change of [
+      { BHASHAYANTRA_AUTH_TARGET: "v1" }, { BHASHAYANTRA_WEB_ORIGIN: "https://other.example.test" },
+      { BHASHAYANTRA_V2_AUTH_SHA256: undefined },
+    ]) expect(() => assertBuildCloudConfig(fields, { ...release, ...change })).toThrow();
+    for (const change of [
+      { VITE_SUPABASE_URL: "https://zzzzzzzzzzzzzzzzzzzz.supabase.co" },
+      { VITE_SUPABASE_PUBLISHABLE_KEY: publicKey + "x" },
+      { VITE_TURNSTILE_OTP_SITE_KEY: auth }, { VITE_TURNSTILE_AUTH_SITE_KEY: "bad" },
+      { VITE_TURNSTILE_OTP_SITE_KEY: auth, VITE_TURNSTILE_AUTH_SITE_KEY: otp },
+      { ["VITE_" + "TURNSTILE_SECRET"]: "private" },
+    ]) expect(() => assertBuildCloudConfig({ ...fields, ...change }, release)).toThrow();
   });
   it("rejects a private key before it can be substituted into emitted JavaScript", () => {
     const privateValue = ["sb", "secret", "evaluation-only-0123456789"].join("_");
