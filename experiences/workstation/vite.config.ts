@@ -12,11 +12,17 @@ export default defineConfig(({ mode }) => {
   const fileValues = loadEnv(mode, directory, ["VITE_SUPABASE_", "VITE_TURNSTILE_"]);
   const processValues = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^VITE_(SUPABASE|TURNSTILE)_/.test(key)));
   // Reject private/partial cloud values before Vite can inject any client bytes.
-  assertBuildCloudConfig({ ...fileValues, ...processValues }, process.env);
+  const connected = assertBuildCloudConfig({ ...fileValues, ...processValues }, process.env);
   return {
   base: "/workstation/",
   plugins: [react(), tailwindcss()],
-  define: { __APP_VERSION__: JSON.stringify("0.1.0-web") },
+  define: {
+    __APP_VERSION__: JSON.stringify("0.1.0-web"),
+    __TURNSTILE_ORIGINS__: JSON.stringify(connected ? {
+      app: process.env.BHASHAYANTRA_WEB_ORIGIN,
+      captcha: process.env.BHASHAYANTRA_CAPTCHA_ORIGIN,
+    } : null),
+  },
   resolve: { alias: { "@": path.resolve(directory, "src") } },
   // Discover these lazy editors and exporters at dev startup so opening a paper
   // or downloading its work cannot trigger an optimizer page reload mid-session.

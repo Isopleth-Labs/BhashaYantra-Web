@@ -66,7 +66,7 @@ const orderId = '22222222-2222-4222-8222-222222222222';
 const syntheticEnvironment = Object.freeze({
   BHASHAYANTRA_WEB_ORIGIN: 'https://login.example.test',
   TURNSTILE_SECRET_KEY: 'synthetic-siteverify-only',
-  TURNSTILE_EXPECTED_HOSTNAME: 'login.example.test',
+  TURNSTILE_EXPECTED_HOSTNAME: 'captcha.example.test',
   UPSTASH_REDIS_REST_URL: cacheUrl,
   UPSTASH_REDIS_REST_TOKEN: 'synthetic-cache-token',
   OTP_HMAC_SECRET: 'synthetic-test-hmac',
@@ -86,7 +86,7 @@ const token = (claims = {}) => `synthetic.${Buffer.from(JSON.stringify({ sub: us
 
 const siteverify = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const validChallenge = (action = 'otp_sign_in') => ({
-  success: true, hostname: 'login.example.test', challenge_ts: new Date().toISOString(), action,
+  success: true, hostname: 'captcha.example.test', challenge_ts: new Date().toISOString(), action,
 });
 
 function runtime({ network, environment = {}, sdk, abortSignal = AbortSignal, bodyClock = performance, createHttpClient,
@@ -305,13 +305,29 @@ test('direct OTP requests require independent proof before challenge creation', 
   }
 });
 
+test('the isolated widget cannot call OTP as the app and the app cannot mint accepted proofs', async () => {
+  const app = runtime({ ...otpNetwork(), verify: () => json({ ...validChallenge(), hostname: 'login.example.test' }) });
+  for (const origin of ['https://captcha.example.test', 'https://other.example.test']) {
+    const denied = await app.invoke('request-email-otp', otpRequest, { origin });
+    assert.equal(denied.status, 403);
+    assert.equal(denied.headers.has('Access-Control-Allow-Origin'), false);
+  }
+  assert.equal(app.calls.length, 0);
+  const denied = await app.invoke('request-email-otp', otpRequest);
+  assert.equal(denied.status, 403);
+  assert.equal(denied.headers.get('Access-Control-Allow-Origin'), syntheticEnvironment.BHASHAYANTRA_WEB_ORIGIN);
+  assert.deepEqual(app.calls.map(call => call.url), [cacheUrl, siteverify]);
+});
+
 test('Turnstile rejects mismatches and fails closed on verifier failures', async t => {
   const good = validChallenge();
   for (const [label, verify, status, environment] of [
     ['missing secret', null, 503, { TURNSTILE_SECRET_KEY: undefined }],
     ['missing hostname', null, 503, { TURNSTILE_EXPECTED_HOSTNAME: undefined }],
     ['missing origin', null, 503, { BHASHAYANTRA_WEB_ORIGIN: undefined }],
-    ['wrong deployment origin', null, 503, { BHASHAYANTRA_WEB_ORIGIN: 'https://other.example.test' }],
+    ['wrong deployment origin', null, 503, { BHASHAYANTRA_WEB_ORIGIN: 'http://other.example.test' }],
+    ['same origin', null, 503, { TURNSTILE_EXPECTED_HOSTNAME: 'login.example.test' }],
+    ['URL instead of hostname', null, 503, { TURNSTILE_EXPECTED_HOSTNAME: 'https://captcha.example.test' }],
     ['invalid', () => json({ success: false, 'error-codes': ['invalid-input-response'] }), 403],
     ['expired or reused', () => json({ success: false, 'error-codes': ['timeout-or-duplicate'] }), 403],
     ['wrong action', () => json(validChallenge('otp_recovery')), 403],

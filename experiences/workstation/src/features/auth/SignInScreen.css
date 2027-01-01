@@ -11,6 +11,7 @@
 }
 .workspace-security-check[open] { display: grid; justify-items: center; gap: 0.75rem; }
 .workspace-security-check::backdrop { background: rgb(30 20 12 / 58%); }
+.workspace-security-check iframe { border: 0; max-width: 100%; }
 .workspace-security-check button { min-block-size: 44px; padding-inline: 1rem; text-decoration: underline; }
 .workspace-security-check button:focus-visible { outline: 2px solid #74400e; outline-offset: 2px; }
 

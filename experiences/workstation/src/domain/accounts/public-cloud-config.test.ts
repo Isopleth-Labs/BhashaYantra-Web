@@ -7,13 +7,15 @@ describe("public cloud build policy", () => {
   const auth = "0x" + "A".repeat(22);
   const otp = "0x" + "B".repeat(22);
   const origin = "https://isolated.example.test";
+  const captchaOrigin = "https://captcha.example.test";
   const cloud = { VITE_SUPABASE_URL: url, VITE_SUPABASE_PUBLISHABLE_KEY: publicKey };
   const keys = { VITE_TURNSTILE_AUTH_SITE_KEY: auth, VITE_TURNSTILE_OTP_SITE_KEY: otp };
   const fields = { ...cloud, ...keys };
   const release = {
     BHASHAYANTRA_AUTH_TARGET: "v2", BHASHAYANTRA_WEB_ORIGIN: origin,
+    BHASHAYANTRA_CAPTCHA_ORIGIN: captchaOrigin,
     BHASHAYANTRA_V2_AUTH_MANIFEST: JSON.stringify({
-      target: "v2", origin, supabaseOrigin: url, publishableKey: publicKey, authSiteKey: auth, otpSiteKey: otp,
+      target: "v2", origin, captchaOrigin, supabaseOrigin: url, publishableKey: publicKey, authSiteKey: auth, otpSiteKey: otp,
     }),
   };
   it("allows an offline build or the independently pinned V2 configuration", () => {
@@ -24,6 +26,14 @@ describe("public cloud build policy", () => {
     }
     expect(() => assertBuildCloudConfig(cloud)).toThrow();
     expect(() => assertBuildCloudConfig(fields)).toThrow();
+  });
+  it("requires a distinct, pinned HTTPS challenge origin even if a bad manifest matches", () => {
+    for (const value of [undefined, origin, url, "http://captcha.test", captchaOrigin + "/", "https://challenges.cloudflare.com"]) {
+      const manifest = { ...JSON.parse(release.BHASHAYANTRA_V2_AUTH_MANIFEST), captchaOrigin: value };
+      expect(() => assertBuildCloudConfig(fields, { ...release, BHASHAYANTRA_CAPTCHA_ORIGIN: value,
+        BHASHAYANTRA_V2_AUTH_MANIFEST: JSON.stringify(manifest) })).toThrow();
+    }
+    expect(() => assertBuildCloudConfig(fields, { ...release, BHASHAYANTRA_CAPTCHA_ORIGIN: "https://other.test" })).toThrow();
   });
   it("rejects the wrong target, origin, project, public key or widget roles before bundling", () => {
     for (const change of [

@@ -10,10 +10,13 @@ export async function checkOtpCaptcha(token: unknown, intent: keyof typeof actio
   const secret = Deno.env.get("TURNSTILE_SECRET_KEY")?.trim();
   const hostname = Deno.env.get("TURNSTILE_EXPECTED_HOSTNAME")?.trim();
   const origin = Deno.env.get("BHASHAYANTRA_WEB_ORIGIN");
-  if (!secret || !hostname || !/^[a-z0-9.-]+$/.test(hostname)
-    || origin !== "https://" + hostname) return unavailable;
-
   try {
+    // CORS permits only the app. The proof must instead name the isolated
+    // challenge host, pinned independently of any caller-supplied Origin.
+    if (!secret || !hostname || !/^[a-z0-9.-]+$/.test(hostname)
+      || !origin || !/^https:\/\/[a-z0-9.-]+$/.test(origin) || new URL(origin).origin !== origin
+      || new URL(origin).hostname === hostname || new URL("https://" + hostname).hostname !== hostname) return unavailable;
+
     // Anonymous callers have no trusted identity. A single atomic budget across
     // instances and intents bounds verifier work even when every proof fails.
     // Match the issuance ceiling's average rate in short, independent windows.

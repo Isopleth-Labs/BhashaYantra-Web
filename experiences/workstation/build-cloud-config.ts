@@ -2,6 +2,10 @@ import { validatePublicSupabaseConfig } from "./src/domain/accounts/public-cloud
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
+function isOrigin(value: string | undefined) {
+  return !!value && /^https:\/\/[a-z0-9.-]+$/.test(value) && new URL(value).origin === value;
+}
+
 /** Server/build-only gate, outside src and never imported by the browser. */
 export function assertBuildCloudConfig(values: Environment, release: Environment = {}) {
   const authKey = values.VITE_TURNSTILE_AUTH_SITE_KEY;
@@ -23,16 +27,18 @@ export function assertBuildCloudConfig(values: Environment, release: Environment
   const target = release.BHASHAYANTRA_AUTH_TARGET;
   const manifest = release.BHASHAYANTRA_V2_AUTH_MANIFEST;
   const origin = release.BHASHAYANTRA_WEB_ORIGIN;
-  if (!url && !key && !authKey && !otpKey && target === undefined && manifest === undefined && origin === undefined) return null;
+  const captchaOrigin = release.BHASHAYANTRA_CAPTCHA_ORIGIN;
+  if (!url && !key && !authKey && !otpKey && target === undefined && manifest === undefined
+    && origin === undefined && captchaOrigin === undefined) return null;
   const valid = validatePublicSupabaseConfig(url, key);
   if (!valid) throw new Error("Browser cloud configuration must use a valid HTTPS hosted project URL and publishable key only. Values are not printed.");
-  if (target !== "v2" || !authKey || !otpKey || !origin || !/^https:\/\/[a-z0-9.-]+$/.test(origin)
-    || new URL(origin).origin !== origin) {
-    throw new Error("Connected builds require the V2 target, its HTTPS origin and both Turnstile site keys.");
+  if (target !== "v2" || !authKey || !otpKey || !isOrigin(origin) || !isOrigin(captchaOrigin)
+    || captchaOrigin === origin || captchaOrigin === valid.url || captchaOrigin === "https://challenges.cloudflare.com") {
+    throw new Error("Connected builds require V2, separate HTTPS app and CAPTCHA origins and both site keys.");
   }
   // Compare public identifiers with the independently approved V2 inventory.
   // Neither widget secret belongs in this build.
-  const actual = { target, origin, supabaseOrigin: valid.url, publishableKey: valid.publishableKey,
+  const actual = { target, origin, captchaOrigin, supabaseOrigin: valid.url, publishableKey: valid.publishableKey,
     authSiteKey: authKey, otpSiteKey: otpKey };
   let approved: Record<string, unknown>;
   try {

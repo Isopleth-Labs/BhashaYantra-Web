@@ -5,18 +5,73 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { prepareV2Headers } from './v2-turnstile-csp.mjs';
 
-test('V2 Turnstile adds only script and frame trust on the Workstation documents', () => {
+const manifest = {
+  target: 'v2', origin: 'https://login.example.test', captchaOrigin: 'https://captcha.example.test',
+  supabaseOrigin: 'https://backend.example.test', publishableKey: 'must-not-be-copied',
+  authSiteKey: '0x' + 'A'.repeat(22), otpSiteKey: '0x' + 'B'.repeat(22),
+};
+
+test('V2 Workstation grants only frame access to an isolated static CAPTCHA origin', () => {
   const policy = "default-src 'none'; script-src 'self'; frame-src 'self'; frame-ancestors 'self'; connect-src 'self'";
   const policies = { '/workspace': policy, '/workstation/': policy };
   const headers = ['/workstation/', '/workstation/index.html'].map(route => route + '\n  Content-Security-Policy: ' + policy).join('\n');
-  const result = prepareV2Headers(policies, headers);
-  const host = ' https://challenges.cloudflare.com';
+  const result = prepareV2Headers(policies, headers, manifest);
   assert.equal(result.policies['/workspace'], policy);
-  assert.equal(result.policies['/workstation/'], policy.replace("script-src 'self'", "script-src 'self'" + host)
-    .replace("frame-src 'self'", "frame-src 'self'" + host));
+  assert.equal(result.policies['/workstation/'], policy.replace("frame-src 'self'", "frame-src 'self' " + manifest.captchaOrigin));
   assert.equal(result.headers, headers.replaceAll(policy, result.policies['/workstation/']));
-  assert.throws(() => prepareV2Headers(policies, ''));
-  assert.throws(() => prepareV2Headers(result.policies, result.headers));
+  assert.throws(() => prepareV2Headers(policies, '', manifest));
+  assert.throws(() => prepareV2Headers(result.policies, result.headers, manifest));
+  for (const captchaOrigin of [manifest.origin, manifest.supabaseOrigin, '*', 'http://captcha.test', 'https://captcha.test/path']) {
+    assert.throws(() => prepareV2Headers(policies, headers, { ...manifest, captchaOrigin }));
+  }
+  assert.deepEqual(Object.keys(result.captcha).sort(), ['_headers', 'challenge.js', 'index.html']);
+  assert.doesNotMatch(JSON.stringify(result.captcha), /must-not-be-copied|backend\.example/);
+  assert.match(result.captcha._headers, /frame-ancestors https:\/\/login\.example\.test;/);
+  assert.match(result.captcha._headers, /default-src 'none'; script-src 'self' https:\/\/challenges\.cloudflare\.com;/);
+  assert.doesNotMatch(result.headers, /challenges\.cloudflare\.com/);
+});
+
+test('challenge accepts one parent request and returns only the matching proof to that origin', async () => {
+  const source = await readFile(new URL('./v2-captcha-frame.js', import.meta.url), 'utf8');
+  const nonce = crypto.randomUUID();
+  for (const action of ['password', 'otp_signup', 'otp_sign_in', 'otp_recovery']) {
+    const events = new Map(), replies = [], scripts = [];
+    const parent = { postMessage: (data, target) => replies.push([{ ...data }, target]) };
+    let rendered;
+    const context = vm.createContext({
+      window: {
+        parent, addEventListener: (key, fn) => events.set(key, fn), removeEventListener: key => events.delete(key),
+        setTimeout: () => 1, clearTimeout() {}, turnstile: { render: (_, options) => { rendered = options; } },
+      },
+      location: { origin: manifest.captchaOrigin },
+      document: {
+        documentElement: { dataset: { app: manifest.origin, captcha: manifest.captchaOrigin,
+          authKey: manifest.authSiteKey, otpKey: manifest.otpSiteKey } },
+        head: { append: script => scripts.push(script) }, createElement: () => ({}), getElementById: () => ({}),
+      },
+    });
+    vm.runInContext(source, context, { timeout: 1000 });
+    const message = (body, origin = manifest.origin, source = parent) => {
+      context.payload = JSON.stringify(body);
+      events.get('message')?.({ origin, source, data: vm.runInContext('JSON.parse(payload)', context) });
+    };
+    message({ nonce, action }, 'https://other.example.test');
+    message({ nonce, action }, manifest.origin, {});
+    message({ nonce, action, extra: true });
+    message({ nonce, action: 'unknown' });
+    message({ nonce: 'bad', action });
+    assert.equal(scripts.length, 0);
+    message({ nonce, action });
+    message({ nonce, action });
+    assert.equal(scripts.length, 1);
+    scripts[0].onload();
+    assert.equal(rendered.sitekey, action === 'password' ? manifest.authSiteKey : manifest.otpSiteKey);
+    assert.equal(rendered.action, action);
+    rendered.callback('example-proof');
+    rendered.callback('late');
+    events.get('keydown')({ key: 'Escape' });
+    assert.deepEqual(replies, [[{ nonce, proof: 'example-proof' }, manifest.origin]]);
+  }
 });
 
 const source = await readFile(new URL('../next.config.ts', import.meta.url), 'utf8');

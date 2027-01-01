@@ -5,105 +5,85 @@ const otpActions = {
 } as const;
 export type ChallengeIntent = "password" | keyof typeof otpActions;
 
-type Widget = {
-  render(container: HTMLElement, options: Record<string, unknown>): string;
-  remove(id: string): void;
-};
-
-let loading: Promise<Widget> | undefined;
-function loadWidget() {
-  if (loading) return loading;
-  loading = new Promise<Widget>((resolve, reject) => {
-    const script = document.createElement("script");
-    function fail() {
-      window.clearTimeout(timer);
-      script.remove();
-      loading = undefined;
-      reject(new Error("Security check unavailable"));
-    }
-    const timer = window.setTimeout(fail, 12_000);
-    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-    script.async = true;
-    script.onerror = fail;
-    script.onload = () => {
-      const widget = (window as Window & { turnstile?: Widget }).turnstile;
-      if (!widget?.render || !widget.remove) return fail();
-      window.clearTimeout(timer);
-      resolve(widget);
-    };
-    document.head.append(script);
-  });
-  return loading;
+// The frame's WindowProxy survives navigation. Check origin AND source for
+// each response, and bind it to the one request that opened this dialog.
+export function readChallenge(event: MessageEvent, origin: string, source: Window | null, nonce: string) {
+  if (!source || event.source !== source || event.origin !== origin) return undefined;
+  const data = event.data;
+  if (!data || typeof data !== "object" || Object.getPrototypeOf(data) !== Object.prototype
+    || Object.keys(data).length !== 2 || !Object.hasOwn(data, "nonce") || data.nonce !== nonce
+    || !Object.hasOwn(data, "proof")) return undefined;
+  const proof: unknown = data.proof;
+  if (proof === null) return null;
+  return typeof proof === "string" && /^[!-~]{1,2048}$/.test(proof) ? proof : undefined;
 }
 
-// Only open on an explicit submit. No persistent token or hidden challenge
-// during verification, session restoration, or ordinary editor interaction.
 export function requestChallenge(intent: ChallengeIntent, signal: AbortSignal): Promise<string | null> {
-  const authKey = import.meta.env.VITE_TURNSTILE_AUTH_SITE_KEY;
-  const otpKey = import.meta.env.VITE_TURNSTILE_OTP_SITE_KEY;
-  if (!authKey || !otpKey || authKey === otpKey || signal.aborted) return Promise.resolve(null);
+  const origins = __TURNSTILE_ORIGINS__;
+  if (signal.aborted || !origins || location.origin !== origins.app || origins.app === origins.captcha
+    || (intent !== "password" && !Object.hasOwn(otpActions, intent))) return Promise.resolve(null);
+  const action = intent === "password" ? intent : otpActions[intent];
   return new Promise(resolve => {
+    const nonce = crypto.randomUUID();
     const trigger = document.activeElement;
     const dialog = document.createElement("dialog");
     dialog.setAttribute("aria-label", "Security check");
     const status = document.createElement("p");
     status.setAttribute("role", "status");
     status.textContent = "Loading security check…";
-    const container = document.createElement("div");
+    const frame = document.createElement("iframe");
+    frame.title = "Turnstile security check";
+    frame.referrerPolicy = "no-referrer";
+    // The dedicated host needs its own origin for exact postMessage checks.
+    frame.sandbox.add("allow-scripts", "allow-same-origin");
+    frame.width = "180";
+    frame.height = "160";
+    frame.src = origins.captcha + "/";
     const cancel = document.createElement("button");
     cancel.type = "button";
     cancel.textContent = "Cancel";
     dialog.className = "workspace-security-check";
-    dialog.append(status, container, cancel);
+    dialog.append(status, frame, cancel);
 
-    let widget: Widget | undefined;
-    let id: string | undefined;
+    let started = false;
     let finished = false;
     const stop = () => finish(null);
-    const timer = window.setTimeout(stop, 300_000);
+    let timer = window.setTimeout(stop, 12_000);
     function finish(token: string | null) {
       if (finished) return;
       finished = true;
       window.clearTimeout(timer);
+      window.removeEventListener("message", receive);
       signal.removeEventListener("abort", stop);
       dialog.close();
-      try {
-        if (id !== undefined) widget?.remove(id);
-      } finally {
-        dialog.remove();
-        // Native restoration skips the submit button while React disables it.
-        // Keep an existing focus target and never refocus a superseded flow.
-        if (!signal.aborted && trigger?.isConnected && document.activeElement === document.body) {
-          const scope = trigger.closest("form, .workspace-otp-card");
-          scope?.querySelector<HTMLInputElement>("input:enabled:not([readonly]):not([type=hidden])")?.focus();
-        }
-        resolve(token);
+      dialog.remove();
+      // Native restoration skips the submit button while React disables it.
+      if (!signal.aborted && trigger?.isConnected && document.activeElement === document.body) {
+        const scope = trigger.closest("form, .workspace-otp-card");
+        scope?.querySelector<HTMLInputElement>("input:enabled:not([readonly]):not([type=hidden])")?.focus();
       }
+      resolve(token);
     }
+    function receive(event: MessageEvent) {
+      if (!started || finished || !origins) return;
+      const proof = readChallenge(event, origins.captcha, frame.contentWindow, nonce);
+      if (proof !== undefined) finish(proof);
+    }
+    frame.onload = () => {
+      if (finished || started || !frame.contentWindow) return stop();
+      started = true;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(stop, 300_000);
+      status.textContent = "Complete the security check";
+      frame.contentWindow.postMessage({ action, nonce }, origins.captcha);
+    };
+    frame.onerror = stop;
     cancel.onclick = stop;
     dialog.oncancel = event => { event.preventDefault(); stop(); };
     dialog.onclose = stop;
     signal.addEventListener("abort", stop, { once: true });
+    window.addEventListener("message", receive);
     document.body.append(dialog);
-    try { dialog.showModal(); } catch { stop(); return; }
-    void loadWidget().then(api => {
-      if (finished) return;
-      widget = api;
-      status.textContent = "Complete the security check";
-      id = api.render(container, {
-        sitekey: intent === "password" ? authKey : otpKey,
-        action: intent === "password" ? intent : otpActions[intent],
-        size: "compact",
-        tabindex: 0,
-        retry: "never",
-        "response-field": false,
-        callback: (value: unknown) => finish(typeof value === "string" && /^[!-~]{1,2048}$/.test(value) ? value : null),
-        "error-callback": () => { stop(); return true; },
-        "expired-callback": stop,
-        "timeout-callback": stop,
-        "unsupported-callback": stop,
-      });
-      if (finished) api.remove(id);
-    }).catch(stop);
+    try { dialog.showModal(); } catch { stop(); }
   });
 }
