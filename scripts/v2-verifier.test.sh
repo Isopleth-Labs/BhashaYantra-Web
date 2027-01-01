@@ -51,4 +51,29 @@ sleep 3.1
 expect stale first verified one
 expect duplicate first begin retry
 expect admit overlap begin overlap
-printf 'PASS V2 verifier duplicate, budget, concurrent leases, stale completion and recovery\n'
+expect admit late begin late
+for i in a b c; do expect admit "$i" begin "$i"; done
+expect unavailable a unavailable a
+expect unavailable b unavailable b
+expect open c unavailable c
+expect open blocked begin blocked
+expect verified late verified late
+expect open blocked begin blocked
+# Expire just the disposable cooldown after checking its actual configured TTL.
+expire_cooldown() {
+  local ttl
+  ttl=$(valkey-cli -s "$tmp/socket" --raw PTTL probe)
+  [[ $ttl -gt 13000 && $ttl -le 15000 ]]
+  [[ $(valkey-cli -s "$tmp/socket" --raw PEXPIRE probe 0) == 1 ]]
+}
+expire_cooldown
+expect admit probe1 begin probe1
+expect open overlap2 begin overlap2
+expect open probe1 unavailable probe1
+expect open blocked begin blocked
+expire_cooldown
+expect admit probe2 begin probe2
+expect open overlap3 begin overlap3
+expect verified probe2 verified probe2
+expect admit restored begin restored
+printf 'PASS V2 verifier duplicate, budget, leases, circuit cooldown, probe and recovery\n'
