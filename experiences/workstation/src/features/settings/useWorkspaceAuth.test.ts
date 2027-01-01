@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   effects: [] as (() => void | (() => void))[],
   cleanup: [] as (() => void)[],
   listener: null as null | ((event: string, session: unknown) => void),
+  peerLogout: null as null | ((current: () => boolean) => void),
   currentSession: null as null | { access_token: string; user: { id: string } },
   otpCurrentSession: null as null | { access_token: string; refresh_token: string; user: { id: string } },
   scope: "guest" as string,
@@ -58,6 +59,10 @@ vi.mock("react", () => ({
 vi.mock("react/jsx-runtime", () => ({ jsx: (_type: unknown, props: unknown) => ({ props }) }));
 vi.mock("@/data/supabase/client", () => ({
   isSupabaseConfigured: true,
+  subscribeWorkstationLogout: (listener: NonNullable<typeof mocks.peerLogout>) => {
+    mocks.peerLogout = listener;
+    return () => { mocks.peerLogout = null; };
+  },
   clearWorkstationSessionStorage: mocks.clearWorkstationSessionStorage,
   signOutCapturedSession: () => mocks.signOut({ scope: "local" }),
   captureSessionRevision: () => {
@@ -170,6 +175,7 @@ describe("browser authentication lifecycle", () => {
     mocks.effects.length = 0;
     mocks.cleanup.length = 0;
     mocks.listener = null;
+    mocks.peerLogout = null;
     mocks.currentSession = null;
     mocks.otpCurrentSession = null;
     mocks.scope = "guest";
@@ -826,6 +832,19 @@ describe("browser authentication lifecycle", () => {
     response.resolve({ data: { challengeId: "old-challenge" }, error: null });
     expect(await attempt).toBe(false);
     expect((await renderController()).pendingEmailVerification).toBeNull();
+  });
+
+  it.each([false, true])("closes the peer workspace only if its logout is still current (superseded: %s)", async superseded => {
+    mocks.currentSession = session;
+    await mountController();
+    expect((await renderController()).identity?.userId).toBe(session.user.id);
+    let current = true;
+    expect(mocks.peerLogout).toBeTypeOf("function");
+    mocks.peerLogout!(() => current);
+    if (superseded) current = false;
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await renderController()).identity?.userId).toBe(superseded ? session.user.id : undefined);
+    expect(mocks.scope).toBe(superseded ? session.user.id : "guest");
   });
 
   it("preserves the challenge across a same-session refocus and accepts its own grant event", async () => {

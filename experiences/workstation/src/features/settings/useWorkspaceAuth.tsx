@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Session } from "@supabase/supabase-js";
+import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { requestChallenge, type ChallengeIntent } from "@/features/auth/turnstile";
 
-import { captureSessionRevision, publishVerifiedSession, signOutCapturedSession, clearWorkstationSessionStorage, createOtpAuthClient, isSupabaseConfigured, supabase } from "@/data/supabase/client";
+import { captureSessionRevision, publishVerifiedSession, signOutCapturedSession, clearWorkstationSessionStorage, createOtpAuthClient, isSupabaseConfigured, subscribeWorkstationLogout, supabase } from "@/data/supabase/client";
 import { setAccountStorageScope } from "@/data/browser-storage";
 import {
   hasProductAccess,
@@ -304,7 +304,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     }).catch(() => {
       if (active && startupNotification === notificationGeneration.current && canHydrateAutomatically(null)) void hydrateSession(null);
     });
-    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+    const handleAuthChange = (event: AuthChangeEvent, session: Session | null, current = () => true) => {
       const notification = ++notificationGeneration.current;
       if (!active) return;
       // The provider survives a form remount. A different remembered session
@@ -334,9 +334,11 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       }
       if (!canHydrateAutomatically(session)) return;
       window.setTimeout(() => {
-        if (active && notification === notificationGeneration.current && canHydrateAutomatically(session)) void hydrateSession(session);
+        if (active && current() && notification === notificationGeneration.current && canHydrateAutomatically(session)) void hydrateSession(session);
       }, 0);
-    });
+    };
+    const { data: listener } = supabase.auth.onAuthStateChange(handleAuthChange);
+    const unsubscribeLogout = subscribeWorkstationLogout(current => handleAuthChange("SIGNED_OUT", null, current));
     return () => {
       active = false;
       captcha.current?.abort();
@@ -348,6 +350,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       verifiedHydration.current = null;
       clearVerificationDeadline();
       listener.subscription.unsubscribe();
+      unsubscribeLogout();
     };
   }, [canHydrateAutomatically, clearVerificationDeadline, closeVerifiedWorkspace, hydrateSession]);
 

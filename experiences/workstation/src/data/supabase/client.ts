@@ -22,10 +22,12 @@ const workstationStorageKey = publicConfig
 // Serialize just the synchronous storage commit, never network or CAPTCHA work.
 // The shared revision also catches a logout that leaves an already-empty slot.
 const revisionKey = "bhashayantra:web:auth:revision:" + workstationStorageKey;
-function commit(write: () => void, changesSession = true, afterWrite?: () => void) {
+const logoutRevisionPrefix = "logout:";
+function commit(write: () => void, revision: "session" | "logout" | false = "session", afterWrite?: () => void) {
   const update = () => {
     write();
-    if (changesSession) getRawBrowserStorage("local").setItem(revisionKey, crypto.randomUUID());
+    if (revision) getRawBrowserStorage("local").setItem(revisionKey,
+      (revision === "logout" ? logoutRevisionPrefix : "") + crypto.randomUUID());
     afterWrite?.();
   };
   if (globalThis.navigator?.locks) return navigator.locks.request(revisionKey, update);
@@ -61,7 +63,7 @@ async function writeMainStorage(key: string, write: () => void, saving: boolean)
       throw new AuthRefreshDiscardedError();
     }
     write();
-  }, key === workstationStorageKey, () => {
+  }, key === workstationStorageKey ? "session" : false, () => {
     // SDK cleanup removes the session and its metadata in separate steps.
     if (operation) operation.current = captureSessionRevision();
   });
@@ -96,7 +98,22 @@ export function clearWorkstationSessionStorage(current: () => boolean) {
     for (const suffix of ["", "-code-verifier", "-user"]) {
       authSessionStorage.removeItem(workstationStorageKey + suffix);
     }
-  });
+  }, "logout");
+}
+
+// The revision write is visible to other tabs only after the guarded clear.
+// Ignore delayed notices after a replacement or when this tab has its own session.
+export function subscribeWorkstationLogout(onLogout: (current: () => boolean) => void) {
+  const storageKey = workstationStorageKey;
+  if (!storageKey) return () => {};
+  const local = getRawBrowserStorage("local");
+  const listener = ({ key, newValue }: StorageEvent) => {
+    if (key !== revisionKey || !newValue?.startsWith(logoutRevisionPrefix)) return;
+    const current = () => local.getItem(revisionKey) === newValue && authSessionStorage.getItem(storageKey) === null;
+    if (current()) onLogout(current);
+  };
+  window.addEventListener("storage", listener);
+  return () => window.removeEventListener("storage", listener);
 }
 
 // The SDK normally clears the shared slot *after* the remote logout. Bind

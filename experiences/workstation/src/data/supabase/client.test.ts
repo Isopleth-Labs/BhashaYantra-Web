@@ -208,4 +208,54 @@ describe("session changes with the installed Supabase SDK", () => {
     expect(JSON.parse(authSessionStorage.getItem(key)!)).toMatchObject({ user: successor.user });
     expect(broadcasts.filter(({ channel }) => channel === key).map(({ event }) => event)).toEqual(["SIGNED_IN"]);
   });
+
+  it.each([false, true])("delivers guarded logout to a peer tab (replacement before delivery: %s)", async replaced => {
+    const peerWindow = new EventTarget();
+    const pending: Event[] = [];
+    const shared = new Map<string, string>();
+    const localStorage = {
+      getItem: (key: string) => shared.get(key) ?? null,
+      setItem(key: string, newValue: string) {
+        shared.set(key, newValue);
+        pending.push(Object.assign(new Event("storage"), { key, newValue }));
+      },
+      removeItem: (key: string) => { shared.delete(key); },
+    };
+    vi.stubGlobal("window", { localStorage, addEventListener() {}, removeEventListener() {} });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.endsWith("/logout?scope=local")) return new Response(null, { status: 204 });
+      throw new Error("Unexpected auth request");
+    }));
+    vi.stubGlobal("navigator", { locks: { request: (_name: string, write: () => void) => Promise.resolve().then(write) } });
+    const origin = await import("./client");
+    const { authSessionStorage } = await import("./auth-session-storage");
+    await origin.supabase!.auth.getSession();
+    authSessionStorage.setItem(key, JSON.stringify(session(user, 3600, "original")));
+    vi.resetModules();
+    vi.stubGlobal("window", Object.assign(peerWindow, { localStorage }));
+    const peer = await import("./client");
+    const notified = vi.fn<(current: () => boolean) => void>();
+    const unsubscribe = peer.subscribeWorkstationLogout(notified);
+    try {
+      expect((await peer.supabase!.auth.getSession()).data.session?.user.id).toBe(user.id);
+      expect(await origin.signOutCapturedSession(origin.captureSessionRevision())).toEqual({ error: null });
+      expect(authSessionStorage.getItem(key)).toBeNull();
+      if (replaced) authSessionStorage.setItem(key, JSON.stringify(session({ ...user, id: "successor" }, 3600, "successor")));
+      for (const event of pending) peerWindow.dispatchEvent(event);
+      if (replaced) {
+        expect(notified).not.toHaveBeenCalled();
+        expect((await peer.supabase!.auth.getSession()).data.session?.user.id).toBe("successor");
+      } else {
+        expect(notified).toHaveBeenCalledTimes(1);
+        const [current] = notified.mock.calls[0]!;
+        expect(current()).toBe(true);
+        expect((await peer.supabase!.auth.getSession()).data.session).toBeNull();
+        authSessionStorage.setItem(key, JSON.stringify(session({ ...user, id: "successor" }, 3600, "successor")));
+        expect(current()).toBe(false);
+      }
+    } finally {
+      unsubscribe();
+      await origin.supabase!.auth.dispose();
+    }
+  });
 });
