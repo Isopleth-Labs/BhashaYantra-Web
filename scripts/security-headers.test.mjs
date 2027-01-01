@@ -75,13 +75,15 @@ test('paired V2 artifacts, independent settings, drift and restoration', async t
     });
     const adapter = 'import { betaSecurityCommand } from "./beta-security-store.ts";';
     await put(dir, 'functions/_shared/rate-limit.ts', active ? bindV2Verifier(adapter) : adapter);
-    const handler = 'const body = input as Partial<OtpChallengeMetadata>;\n    if (!isBetaOtpRecipient(email)) return;\n    const challenge = await createOtpChallenge({});';
+    const handler = 'import "../_shared/security.ts";\n    const body = input as Partial<OtpChallengeMetadata>;\n    if (!isBetaOtpRecipient(email)) return;\n    const challenge = await createOtpChallenge({});';
     await put(dir, 'functions/request-email-otp/index.ts', active ? bindV2Handler(handler) : handler);
     const helpers = ['security', 'otp-cache', 'beta-security-store', 'valkey-tls', 'resend-beta-transport', 'brevo-transport'];
     for (const file of ['worker.mjs', ...helpers.map(n => 'functions/_shared/' + n + '.ts')]) {
       await put(dir, file, 'synthetic-' + file);
     }
     await put(dir, 'policies.json', active ? prepared.policies : policies);
+    await put(dir, 'functions/_shared/security.ts', 'export * from "./required-guard.ts";');
+    await put(dir, 'functions/_shared/required-guard.ts', 'export const guard = true;');
     await put(dir, '_headers', active ? prepared.headers : headers);
     const widget = siteKey => ({ siteKey, domains: [host], mode: 'managed' });
     settings = { target, origin, supabaseOrigin, authWidget: widget(authSiteKey), otpWidget: widget(otpSiteKey),
@@ -94,6 +96,14 @@ test('paired V2 artifacts, independent settings, drift and restoration', async t
   await cp('backend/supabase/functions/_shared/turnstile.ts', join(next, 'functions/_shared/turnstile.ts'));
   const pins = { candidate: packageDigest(next), rollback: packageDigest(previous) };
   assert.equal(validateRelease(root, manifest, pins).activation, 'HOLD');
+  const guard = 'functions/_shared/required-guard.ts';
+  for (const dir of [previous, next]) await rm(join(dir, guard));
+  const repin = () => ({ candidate: packageDigest(next), rollback: packageDigest(previous) });
+  assert.throws(() => validateRelease(root, manifest, repin()));
+  for (const dir of [previous, next]) await put(dir, guard, 'export const guard = true;');
+  await put(next, guard, 'export const guard = false;');
+  assert.throws(() => validateRelease(root, manifest, repin()));
+  await put(next, guard, 'export const guard = true;');
   for (const [role, dir] of [['candidate', next], ['rollback', previous]]) {
     await rm(join(dir, chunkFile));
     const incompletePins = { ...pins, [role]: packageDigest(dir) };

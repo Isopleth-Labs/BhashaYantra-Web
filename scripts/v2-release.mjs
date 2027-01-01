@@ -71,6 +71,35 @@ function validateWorkstation(dir, files, read, parse) {
   return sources;
 }
 
+// Check the complete packaged graph, including re-exports and lazy imports.
+// Validate against inventory names before reading, never against the host FS.
+function checkFunctions(dir, files, read) {
+  const tree = files.filter(([name]) => name.startsWith('functions/'));
+  const names = new Set(tree.map(([name]) => name));
+  for (const name of names) {
+    requireMatch(name.endsWith('.ts'));
+    const text = read(dir, name);
+    const source = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
+    requireMatch(text.trim() && source.parseDiagnostics.length === 0);
+    function visit(node) {
+      const ref = ts.isImportDeclaration(node) || ts.isExportDeclaration(node) ? node.moduleSpecifier
+        : ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword ? node.arguments[0] : undefined;
+      if (ref) {
+        requireMatch(ts.isStringLiteralLike(ref));
+        const specifier = ref.text;
+        if (specifier.startsWith('.')) {
+          requireMatch(/^\.{1,2}\/[\w./-]+\.ts$/.test(specifier)
+            && names.has(posix.join(posix.dirname(name), specifier)));
+        } else requireMatch(/^(?:npm:|jsr:|node:|https:\/\/)/.test(specifier));
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(source);
+  }
+  return tree.filter(([name]) => !['functions/request-email-otp/index.ts',
+    'functions/_shared/rate-limit.ts', 'functions/_shared/turnstile.ts'].includes(name));
+}
+
 // Preserve the private adapter byte-for-byte. Never swap it for the public
 // HTTP transport or bypass the existing ownership and restart checks.
 export function bindV2Verifier(adapter) {
@@ -104,10 +133,12 @@ export function validateRelease(root, manifest, pins, observed) {
   const read = (dir, name) => readFileSync(join(dir, name), 'utf8');
   const parse = (dir, name) => JSON.parse(read(dir, name));
   let candidateSources;
+  const helpers = [];
   requireMatch(target === 'v2' && origin !== supabaseOrigin && pins.candidate !== pins.rollback);
   for (const [role, dir] of [['candidate', candidate], ['rollback', rollback]]) {
     const files = inventory(dir);
     requireMatch(inventoryDigest(files) === pins[role]);
+    helpers.push(checkFunctions(dir, files, read));
     const enabled = role === 'candidate';
     const widget = siteKey => ({ siteKey, mode: 'managed', domains: [enabled ? hostname : new URL(origin).hostname] });
     const expected = {
@@ -123,6 +154,7 @@ export function validateRelease(root, manifest, pins, observed) {
     const sources = validateWorkstation(dir, files, read, parse);
     if (enabled) candidateSources = sources;
   }
+  requireMatch(isDeepStrictEqual(helpers[0], helpers[1]));
   const prepared = prepareV2Headers(parse(rollback, 'policies.json'), read(rollback, '_headers'), manifest);
   requireMatch(isDeepStrictEqual(parse(candidate, 'policies.json'), prepared.policies)
     && read(candidate, '_headers') === prepared.headers);
