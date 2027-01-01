@@ -11,7 +11,8 @@ const rootFiles = ['.gitignore', '.env.example', 'AGENTS.md', 'README.md', 'SECU
 const safeScripts = ['setup-local.mjs', 'repository-safety.mjs', 'repository-safety.test.mjs',
   'next-lint-regression.test.mjs', 'dynamic-import-regression.test.mjs',
   'client-boundary.mjs', 'client-boundary.test.mjs', 'contact-draft.test.mjs',
-  'security-headers.test.mjs', 'v2-turnstile-csp.mjs', 'scrollcraft-lifecycle.test.mjs', 'focus-preview.test.mjs', 'focus-workspace.test.mjs',
+  'security-headers.test.mjs', 'v2-turnstile-csp.mjs', 'v2-captcha-frame.js',
+  'scrollcraft-lifecycle.test.mjs', 'focus-preview.test.mjs', 'focus-workspace.test.mjs',
   'typing-engine.test.mjs', 'typing-storage.test.mjs', 'arena-unicode-research.mjs',
   'dev-local.mjs', 'stage-workstation.mjs', 'workstation-boundary.mjs', 'workstation-boundary.test.mjs',
   'workstation-preflight.mjs', 'backend-source-policy.mjs', 'backend-boundary.mjs', 'backend-contract.test.mjs', 'backend-boundary.test.mjs'];
