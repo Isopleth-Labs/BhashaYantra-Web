@@ -210,6 +210,8 @@ function otpNetwork({ providerStatus = 201, outage = false, limited = false, cle
   dayUsed = 0, dayUnavailable = false, hourLimited = false } = {}) {
   let verifierUsed = 0;
   const claimed = new Set();
+  const seen = new Set();
+  let failures = 0;
   const store = new Map();
   const attempts = new Map();
   const messages = [];
@@ -237,18 +239,26 @@ function otpNetwork({ providerStatus = 201, outage = false, limited = false, cle
     }
     assert.equal(operation, 'EVAL');
     assert.equal(typeof script, 'string');
+    if (keyCount === 7) {
+      const [budget, preclaim, claim, , , , , phase] = args;
+      assert.equal(budget, 'rate:turnstile-siteverify:all');
+      if (phase === 'begin') {
+        if (seen.has(preclaim)) return json({ result: 'duplicate' });
+        if (failures >= 3) return json({ result: 'open' });
+        if (verifierUsed >= 10) return json({ result: 'full' });
+        verifierUsed++;
+        seen.add(preclaim);
+        return json({ result: 'admit' });
+      }
+      if (phase === 'unavailable' && ++failures >= 3) return json({ result: 'open' });
+      if (phase === 'verified') {
+        if (claimed.has(claim)) return json({ result: 'duplicate' });
+        claimed.add(claim);
+      }
+      return json({ result: phase });
+    }
     if (keyCount === 1) {
       const [key, cost, limit, windowSeconds] = args;
-      if (key === 'rate:turnstile-siteverify:all') {
-        if (verifierUsed + cost > limit) return json({ result: [0, verifierUsed, windowSeconds] });
-        verifierUsed += cost;
-        return json({ result: [1, verifierUsed, windowSeconds] });
-      }
-      if (key.startsWith('rate:turnstile-otp:')) {
-        if (claimed.has(key)) return json({ result: [0, 1, windowSeconds] });
-        claimed.add(key);
-        return json({ result: [1, 1, windowSeconds] });
-      }
       if (key === 'rate:otp-request-day:all') {
         if (dayUnavailable) return json({ error: 'synthetic daily limiter outage' }, 503);
         if (dayUsed + cost > limit) return json({ result: [0, dayUsed, windowSeconds] });
@@ -293,7 +303,7 @@ test('direct OTP requests require independent proof before challenge creation', 
       assert.equal(response.status, 202);
       const [admission, call] = app.calls;
       assert.equal(admission.url, cacheUrl);
-      assert.deepEqual(JSON.parse(admission.body).slice(2), [1, 'rate:turnstile-siteverify:all', 1, 10, 5]);
+      assert.deepEqual(JSON.parse(admission.body).slice(2, 4), [7, 'rate:turnstile-siteverify:all']);
       assert.equal(call.url, siteverify);
       assert.equal(call.method, 'POST');
       assert.equal(call.redirect, 'error');
@@ -316,7 +326,7 @@ test('the isolated widget cannot call OTP as the app and the app cannot mint acc
   const denied = await app.invoke('request-email-otp', otpRequest);
   assert.equal(denied.status, 403);
   assert.equal(denied.headers.get('Access-Control-Allow-Origin'), syntheticEnvironment.BHASHAYANTRA_WEB_ORIGIN);
-  assert.deepEqual(app.calls.map(call => call.url), [cacheUrl, siteverify]);
+  assert.deepEqual(app.calls.map(call => call.url), [cacheUrl, siteverify, cacheUrl]);
 });
 
 test('Turnstile rejects mismatches and fails closed on verifier failures', async t => {
@@ -344,8 +354,8 @@ test('Turnstile rejects mismatches and fails closed on verifier failures', async
     const app = runtime({ ...fake, verify, environment });
     const result = await app.invoke('request-email-otp', otpRequest, { origin: null });
     assert.equal(result.status, status);
-    assert.deepEqual(app.calls.map(call => call.url), verify ? [cacheUrl, siteverify] : []);
-    assert.deepEqual(fake.commands.map(command => command[3]), verify ? ['rate:turnstile-siteverify:all'] : []);
+    assert.deepEqual(app.calls.map(call => call.url), verify ? [cacheUrl, siteverify, cacheUrl] : []);
+    assert.deepEqual(fake.commands.map(command => command[3]), verify ? ['rate:turnstile-siteverify:all', 'rate:turnstile-siteverify:all'] : []);
     assert.equal(fake.messages.length + fake.store.size, 0);
     assert.doesNotMatch(await result.text(), /private|synthetic-siteverify-only/);
   });
@@ -365,12 +375,12 @@ test('distributed invalid proofs share one pre-verification budget independent o
   const sent = nodes.flatMap(node => node.calls.filter(call => call.url === siteverify));
   assert.equal(sent.length, 10);
   for (const call of sent) assert.equal(Object.hasOwn(JSON.parse(call.body), 'remoteip'), false);
-  assert.equal(fake.commands.length, 14);
-  for (const command of fake.commands) assert.deepEqual(command.slice(2), [1, 'rate:turnstile-siteverify:all', 1, 10, 5]);
+  assert.equal(fake.commands.filter(c => c[10] === 'begin').length, 14);
+  assert.equal(fake.commands.filter(c => c[10] === 'denied').length, 10);
   assert.equal(fake.messages.length + fake.store.size, 0);
 });
 
-test('simultaneous positive Siteverify responses can admit only one recipient, including a later replay', async () => {
+test('simultaneous identical proofs consume one verifier slot and admit only one recipient, including a later replay', async () => {
   const fake = otpNetwork();
   const first = runtime(fake);
   const second = runtime(fake);
@@ -381,8 +391,54 @@ test('simultaneous positive Siteverify responses can admit only one recipient, i
   assert.equal((await second.invoke('request-email-otp', request)).status, 403);
   assert.equal(fake.messages.length, 1);
   assert.equal(fake.commands.filter(c => c[3] === 'rate:otp-request-day:all').length, 1);
-  assert.deepEqual(fake.commands.find(c => c[3]?.startsWith('rate:turnstile-otp:')).slice(4), [1, 1, 300]);
+  assert.equal(fake.commands.filter(c => c[10] === 'verified').length, 1);
+  assert.equal([...first.calls, ...second.calls].filter(call => call.url === siteverify).length, 1);
 });
+test('a distributed duplicate burst leaves verifier capacity for fresh requests', async () => {
+  const fake = otpNetwork();
+  const nodes = Array.from({ length: 4 }, () => runtime({ ...fake, verify: call =>
+    JSON.parse(call.body).response === 'duplicate' ? json({ success: false, 'error-codes': ['invalid-input-response'] }) : json(validChallenge()) }));
+  const burst = await Promise.all(Array.from({ length: 40 }, (_, i) => nodes[i % 4].invoke('request-email-otp',
+    { ...otpRequest, captchaToken: 'duplicate' }, { origin: null })));
+  assert.ok(burst.every(response => response.status === 403));
+  assert.equal(nodes.flatMap(n => n.calls.filter(c => c.url === siteverify)).length, 1);
+  assert.equal(fake.commands.length, 5);
+  assert.equal((await nodes[0].invoke('request-email-otp', otpRequest)).status, 202);
+});
+
+test('outages back off locally and across instances without issuing an OTP', async () => {
+  const fake = otpNetwork();
+  const app = runtime({ ...fake, verify: () => new Response('{') });
+  for (let i = 0; i < 12; i++) assert.equal((await app.invoke('request-email-otp', otpRequest)).status, 503);
+  assert.equal(app.calls.filter(c => c.url === siteverify).length, 3);
+  assert.equal(fake.commands.length, 6);
+  const cold = runtime(fake);
+  assert.equal((await cold.invoke('request-email-otp', otpRequest)).status, 503);
+  assert.equal(cold.calls.length, 1);
+  assert.equal(fake.messages.length + fake.store.size, 0);
+});
+
+test('intermittent failures never retry a proof or cancel a previously issued challenge', async () => {
+  const fake = otpNetwork();
+  let calls = 0;
+  const app = runtime({ ...fake, verify: () => {
+    calls++;
+    if (calls === 1) throw new Error('timeout');
+    if (calls === 3) return new Response('{');
+    return json(validChallenge());
+  } });
+  const interrupted = { ...otpRequest };
+  assert.equal((await app.invoke('request-email-otp', interrupted)).status, 503);
+  assert.equal((await runtime(fake).invoke('request-email-otp', interrupted)).status, 403);
+  const accepted = await app.invoke('request-email-otp', otpRequest);
+  assert.equal(accepted.status, 202);
+  const stored = Array.from(fake.store);
+  assert.equal((await app.invoke('request-email-otp', otpRequest)).status, 503);
+  assert.deepEqual(Array.from(fake.store), stored);
+  assert.equal(calls, 3);
+  assert.equal(fake.messages.length, 1);
+});
+
 const deviceHash = 'a'.repeat(64);
 const currentProfile = overrides => ({
   user_id: userId, username: 'learner', display_name: 'Learner',
@@ -562,7 +618,7 @@ test('a lost replay claim acknowledgement after admission and Siteverify cannot 
   const fake = otpNetwork();
   const app = runtime({ network: call => {
     const result = fake.network(call);
-    if (fake.commands.at(-1)[3].startsWith('rate:turnstile-otp:')) throw new Error('lost response');
+    if (fake.commands.at(-1)[10] === 'verified') throw new Error('lost response');
     return result;
   } });
   const request = { ...otpRequest };
