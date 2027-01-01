@@ -365,7 +365,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     const unchanged = captureSessionRevision();
     const current = () => action === actionGeneration.current && unchanged();
     try {
-      const result = await signOutCapturedSession(current);
+      const result = await signOutCapturedSession(current, () => action === actionGeneration.current);
       if (result?.error) throw result.error;
     } catch {
       if (action !== actionGeneration.current) return;

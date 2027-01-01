@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import ts from 'typescript';
 import { prepareV2Headers } from './v2-turnstile-csp.mjs';
@@ -24,7 +24,51 @@ function inventory(root, prefix = '', files = []) {
 }
 
 export function packageDigest(root) {
-  return createHash('sha256').update(JSON.stringify(inventory(root))).digest('hex');
+  return inventoryDigest(inventory(root));
+}
+
+const inventoryDigest = files => createHash('sha256').update(JSON.stringify(files)).digest('hex');
+
+function validateWorkstation(dir, files, read, parse) {
+  const appFiles = new Set(files.filter(([name]) => name.startsWith('app/')).map(([name]) => name.slice(4)));
+  const requireFile = name => requireMatch(typeof name === 'string' && appFiles.has(name) && read(dir, 'app/' + name).length > 0);
+  const html = read(dir, 'app/index.html');
+  const entry = html.match(/src="\/workstation\/(assets\/[\w.-]+\.js)"/)?.[1];
+  const manifest = parse(dir, 'app/.vite/manifest.json');
+  requireMatch(entry && manifest?.['index.html']?.isEntry === true && manifest['index.html'].file === entry);
+  for (const chunk of Object.values(manifest)) {
+    requireFile(chunk?.file);
+    for (const field of ['css', 'assets', 'imports', 'dynamicImports']) {
+      if (chunk[field] === undefined) continue;
+      requireMatch(Array.isArray(chunk[field]));
+      for (const ref of chunk[field]) {
+        if (field === 'imports' || field === 'dynamicImports') {
+          requireMatch(typeof ref === 'string' && Object.hasOwn(manifest, ref));
+        } else requireFile(ref);
+      }
+    }
+  }
+  for (const [, name] of html.matchAll(/\b(?:src|href)=["']\/workstation\/([^"']+)["']/g)) requireFile(name);
+
+  const sources = [];
+  for (const name of appFiles) {
+    if (!/\.[cm]?js$/i.test(name)) continue;
+    const source = ts.createSourceFile(name, read(dir, 'app/' + name), ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
+    requireMatch(source.parseDiagnostics.length === 0);
+    function visit(node) {
+      const ref = ts.isImportDeclaration(node) || ts.isExportDeclaration(node) ? node.moduleSpecifier
+        : ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword ? node.arguments[0] : undefined;
+      if (ref && ts.isStringLiteralLike(ref)) {
+        const pathname = ref.text.split(/[?#]/, 1)[0];
+        if (pathname.startsWith('/workstation/')) requireFile(pathname.slice('/workstation/'.length));
+        else if (pathname.startsWith('./') || pathname.startsWith('../')) requireFile(posix.join(posix.dirname(name), pathname));
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(source);
+    sources.push(source);
+  }
+  return sources;
 }
 
 // Preserve the private adapter byte-for-byte. Never swap it for the public
@@ -59,9 +103,11 @@ export function validateRelease(root, manifest, pins, observed) {
   const rollback = join(root, 'rollback');
   const read = (dir, name) => readFileSync(join(dir, name), 'utf8');
   const parse = (dir, name) => JSON.parse(read(dir, name));
+  let candidateSources;
   requireMatch(target === 'v2' && origin !== supabaseOrigin && pins.candidate !== pins.rollback);
   for (const [role, dir] of [['candidate', candidate], ['rollback', rollback]]) {
-    requireMatch(packageDigest(dir) === pins[role]);
+    const files = inventory(dir);
+    requireMatch(inventoryDigest(files) === pins[role]);
     const enabled = role === 'candidate';
     const widget = siteKey => ({ siteKey, mode: 'managed', domains: [enabled ? hostname : new URL(origin).hostname] });
     const expected = {
@@ -74,8 +120,8 @@ export function validateRelease(root, manifest, pins, observed) {
       'functions/_shared/rate-limit.ts', 'functions/_shared/otp-cache.ts', 'functions/_shared/security.ts']) {
       requireMatch(read(dir, name).trim().length > 0);
     }
-    const entry = read(dir, 'app/index.html').match(/src="\/workstation\/(assets\/[\w.-]+\.js)"/)?.[1];
-    requireMatch(entry && read(dir, 'app/' + entry).trim().length > 0);
+    const sources = validateWorkstation(dir, files, read, parse);
+    if (enabled) candidateSources = sources;
   }
   const prepared = prepareV2Headers(parse(rollback, 'policies.json'), read(rollback, '_headers'), manifest);
   requireMatch(isDeepStrictEqual(parse(candidate, 'policies.json'), prepared.policies)
@@ -106,12 +152,7 @@ export function validateRelease(root, manifest, pins, observed) {
     }
     ts.forEachChild(node, checkLiteral);
   }
-  for (const [name] of inventory(join(candidate, 'app'))) {
-    if (!/\.[cm]?js$/i.test(name)) continue;
-    const source = ts.createSourceFile(name, read(join(candidate, 'app'), name), ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
-    requireMatch(source.parseDiagnostics.length === 0);
-    checkLiteral(source);
-  }
+  for (const source of candidateSources) checkLiteral(source);
   requireMatch(bindings.size === 0);
   if (observed !== undefined) {
     requireMatch(['candidate', 'rollback'].includes(observed) && packageDigest(join(root, 'observed')) === pins[observed]);

@@ -59,12 +59,20 @@ test('paired V2 artifacts, independent settings, drift and restoration', async t
   const previous = join(root, 'rollback');
   const put = (dir, file, data) => writeFile(join(dir, file), typeof data === 'string' ? data : JSON.stringify(data));
   let settings;
+  const chunkFile = 'app/assets/chunk.js';
+  const chunkSource = 'export const fixture = true;';
   for (const dir of [previous, next]) {
     const active = dir === next;
     const host = new URL(active ? manifest.captchaOrigin : origin).hostname;
-    for (const sub of ['app/assets', 'functions/request-email-otp', 'functions/_shared']) await mkdir(join(dir, sub), { recursive: true });
+    for (const sub of ['app/assets', 'app/.vite', 'functions/request-email-otp', 'functions/_shared']) await mkdir(join(dir, sub), { recursive: true });
     await put(dir, 'app/index.html', '<script src="/workstation/assets/app.js"></script>');
-    await put(dir, 'app/assets/app.js', [origin, manifest.captchaOrigin, supabaseOrigin, manifest.publishableKey]);
+    await put(dir, 'app/assets/app.js', "import './chunk.js';" + JSON.stringify([origin, manifest.captchaOrigin, supabaseOrigin, manifest.publishableKey]));
+    await put(dir, chunkFile, chunkSource);
+    await put(dir, 'app/assets/style.css', 'body {}');
+    await put(dir, 'app/.vite/manifest.json', {
+      'index.html': { file: 'assets/app.js', isEntry: true, imports: ['_chunk.js'], css: ['assets/style.css'] },
+      '_chunk.js': { file: 'assets/chunk.js' },
+    });
     const adapter = 'import { betaSecurityCommand } from "./beta-security-store.ts";';
     await put(dir, 'functions/_shared/rate-limit.ts', active ? bindV2Verifier(adapter) : adapter);
     const handler = 'const body = input as Partial<OtpChallengeMetadata>;\n    if (!isBetaOtpRecipient(email)) return;\n    const challenge = await createOtpChallenge({});';
@@ -86,6 +94,18 @@ test('paired V2 artifacts, independent settings, drift and restoration', async t
   await cp('backend/supabase/functions/_shared/turnstile.ts', join(next, 'functions/_shared/turnstile.ts'));
   const pins = { candidate: packageDigest(next), rollback: packageDigest(previous) };
   assert.equal(validateRelease(root, manifest, pins).activation, 'HOLD');
+  for (const [role, dir] of [['candidate', next], ['rollback', previous]]) {
+    await rm(join(dir, chunkFile));
+    const incompletePins = { ...pins, [role]: packageDigest(dir) };
+    assert.throws(() => validateRelease(root, manifest, incompletePins), /Incomplete or mismatched V2 release evidence/);
+    await cp(dir, join(root, 'observed'), { recursive: true });
+    assert.throws(() => validateRelease(root, manifest, incompletePins, role), /Incomplete or mismatched V2 release evidence/);
+    await rm(join(root, 'observed'), { recursive: true });
+    await put(dir, chunkFile, chunkSource);
+  }
+  await rm(join(next, 'app/assets/style.css'));
+  assert.throws(() => validateRelease(root, manifest, { ...pins, candidate: packageDigest(next) }), /Incomplete or mismatched V2 release evidence/);
+  await put(next, 'app/assets/style.css', 'body {}');
   assert.throws(() => validateRelease(root, manifest, pins, 'rollback'));
   await cp(previous, join(root, 'observed'), { recursive: true });
   assert.equal(validateRelease(root, manifest, pins, 'rollback').compared, 'rollback');
@@ -100,6 +120,8 @@ test('paired V2 artifacts, independent settings, drift and restoration', async t
   await put(next, 'settings.json', settings);
   const bundle = 'app/assets/app.js';
   const contents = await readFile(join(next, bundle), 'utf8');
+  await put(next, bundle, contents + "; import('./unlisted.js');");
+  assert.throws(() => validateRelease(root, manifest, { ...pins, candidate: packageDigest(next) }), /Incomplete or mismatched V2 release evidence/);
   for (const literal of ['"//CHALLENGES.CLOUDFLARE.COM/turnstile/v0/api.js"',
     '"https://challenges\\u002ecloudflare.com/turnstile/v0/api.js"']) {
     await put(next, bundle, contents + ';' + literal);

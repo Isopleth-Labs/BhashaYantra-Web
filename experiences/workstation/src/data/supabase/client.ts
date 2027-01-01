@@ -69,13 +69,40 @@ async function writeMainStorage(key: string, write: () => void, saving: boolean)
   });
 }
 
+// This ID tracks the SDK-verified publication and its guarded refreshes,
+// independent of the account ID. Legacy sessions derive an ID from the
+// exact stored grant so logout and the first refresh can agree on it.
+function readStoredGrantId(stored: string | null) {
+  try {
+    const id: unknown = stored && JSON.parse(stored)?.workstationGrantId;
+    return typeof id === "string" && id ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+async function grantId(stored: string | null) {
+  if (!stored) return null;
+  const existing = readStoredGrantId(stored);
+  if (existing) return existing;
+  if (!crypto.subtle) return null;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(stored));
+  return "legacy:" + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function saveMainStorage(key: string, value: string) {
+  const id = key === workstationStorageKey ? await grantId(authSessionStorage.getItem(key)) : null;
+  return writeMainStorage(key, () => authSessionStorage.setItem(key, id
+    ? JSON.stringify({ ...JSON.parse(value), workstationGrantId: id }) : value), true);
+}
+
 export const supabase: SupabaseClient | null = publicConfig && workstationStorageKey
   ? createClient(publicConfig.url, publicConfig.publishableKey, {
       auth: {
         persistSession: true,
         storage: {
           getItem: authSessionStorage.getItem,
-          setItem: (key, value) => writeMainStorage(key, () => authSessionStorage.setItem(key, value), true),
+          setItem: saveMainStorage,
           removeItem: key => writeMainStorage(key, () => authSessionStorage.removeItem(key), false),
         },
         lock: mainAuthOperation,
@@ -118,7 +145,7 @@ export function subscribeWorkstationLogout(onLogout: (current: () => boolean) =>
 
 // The SDK normally clears the shared slot *after* the remote logout. Bind
 // both the grant being revoked and the eventual deletion to this snapshot.
-export async function signOutCapturedSession(current: () => boolean) {
+export async function signOutCapturedSession(current: () => boolean, actionCurrent = () => true) {
   if (!publicConfig || !workstationStorageKey || !current()) return;
   const snapshot = authSessionStorage.getItem(workstationStorageKey);
   const storageKey = `bhashayantra-web-logout-${crypto.randomUUID()}`;
@@ -141,6 +168,18 @@ export async function signOutCapturedSession(current: () => boolean) {
       await clearWorkstationSessionStorage(current);
     } catch (error) {
       if (!(error instanceof LogoutSupersededError)) throw error;
+      if (!actionCurrent()) return result;
+      const original = await grantId(snapshot);
+      const key = workstationStorageKey;
+      if (original) {
+        // A refresh records its lineage before publishing. Read it at commit
+        // time so even another rotation of this same grant can be cleared.
+        try {
+          await clearWorkstationSessionStorage(() => actionCurrent() && readStoredGrantId(authSessionStorage.getItem(key)) === original);
+        } catch (error) {
+          if (!(error instanceof LogoutSupersededError)) throw error;
+        }
+      }
     }
     return result;
   } finally {
@@ -166,7 +205,7 @@ export async function publishVerifiedSession(session: Session, remember: boolean
           if (key !== workstationStorageKey || !current() || next.access_token !== session.access_token
             || next.user?.id !== session.user.id) throw new Error("Session changed before publication");
           setRememberSessionPreference(remember);
-          authSessionStorage.setItem(key, value);
+          authSessionStorage.setItem(key, JSON.stringify({ ...next, workstationGrantId: crypto.randomUUID() }));
         }),
       },
     },
