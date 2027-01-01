@@ -237,6 +237,7 @@ test('allowlist exports current assets, not old raw screenshots', async () => {
   const files = await exportFiles();
   assert.ok(files.includes('public/captures/bhashayantra-start-typing-live-clean.png'));
   assert.ok(files.includes('public/footer-painted-courtyard-v10.webp'));
+  assert.ok(files.includes('scripts/v2-captcha-frame.js'));
   assert.ok(!files.includes('public/captures/current.png'));
   assert.ok(!files.includes('.openai/hosting.json'));
   assert.ok(!files.some(p => p.startsWith('scrollcraft/builds/')));
