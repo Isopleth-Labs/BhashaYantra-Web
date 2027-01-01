@@ -336,6 +336,25 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     };
   }, [canHydrateAutomatically, clearVerificationDeadline, closeVerifiedWorkspace, hydrateSession]);
 
+  const endLocalSession = useCallback(async (message: string) => {
+    const action = ++actionGeneration.current;
+    captcha.current?.abort();
+    automaticSessionSuppressed.current = true;
+    closeVerifiedWorkspace();
+    setPendingEmailVerification(null);
+    setLoading(false);
+    setMessage(message);
+    try {
+      // Supabase defaults to global revocation. These flows own only this session.
+      const result = await supabase?.auth.signOut({ scope: "local" });
+      if (result?.error) throw result.error;
+    } catch {
+      if (action !== actionGeneration.current) return;
+      clearWorkstationSessionStorage();
+      setMessage("Local workspace signed out. Remote session revocation could not be confirmed.");
+    }
+  }, [closeVerifiedWorkspace]);
+
   const signIn = useCallback(async ({ role, login, password = "", rememberSession = true }: WorkspaceCredentials) => {
     const action = ++actionGeneration.current;
     cancelOtpSessionPublication();
@@ -370,11 +389,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       const nextIdentity = await hydrateSession(data.session);
       if (action !== actionGeneration.current) return false;
       if (!nextIdentity || nextIdentity.role !== role) {
-        await supabase.auth.signOut();
-        setAccountStorageScope(null);
-        setIdentity(null);
-        setLoading(false);
-        setMessage(nextIdentity ? `This email belongs to a ${nextIdentity.role} account. Use the ${nextIdentity.role} login.` : "Account token could not be verified.");
+        await endLocalSession(nextIdentity ? `This email belongs to a ${nextIdentity.role} account. Use the ${nextIdentity.role} login.` : "Account token could not be verified.");
         return false;
       }
       rejectedOtpTokens.current.delete(data.session.access_token);
@@ -387,7 +402,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       setMessage(errorMessage(error, "Secure sign-in could not be completed. Check your connection and try again."));
       return false;
     }
-  }, [cancelOtpSessionPublication, getProof, hydrateSession]);
+  }, [cancelOtpSessionPublication, endLocalSession, getProof, hydrateSession]);
 
   const reportOtpRequestFailure = useCallback(async (action: number, error: unknown, data?: unknown) => {
     const failureMessage = await otpRequestFailureMessage(error, data);
@@ -709,29 +724,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     setMessage(isSupabaseConfigured ? "Sign in with your verified email and password, or use email OTP." : "Supabase Auth is not configured in this build.");
   }, [cancelOtpSessionPublication]);
 
-  const signOut = useCallback(async () => {
-    const action = ++actionGeneration.current;
-    captcha.current?.abort();
-    automaticSessionSuppressed.current = true;
-    hydrationGeneration.current += 1;
-    notificationGeneration.current += 1;
-    pendingHydration.current = null;
-    verifiedHydration.current = null;
-    clearVerificationDeadline();
-    setAccountStorageScope(null);
-    setIdentity(null);
-    setPendingEmailVerification(null);
-    setLoading(false);
-    setMessage("Signed out. Choose Student or Institute login to continue.");
-    try {
-      const result = await supabase?.auth.signOut();
-      if (result?.error) throw result.error;
-    } catch {
-      if (action !== actionGeneration.current) return;
-      clearWorkstationSessionStorage();
-      setMessage("Local workspace signed out. Remote session revocation could not be confirmed.");
-    }
-  }, [clearVerificationDeadline]);
+  const signOut = useCallback(() => endLocalSession("Signed out. Choose Student or Institute login to continue."), [endLocalSession]);
 
   const value = useMemo(() => ({
     configured: isSupabaseConfigured,
