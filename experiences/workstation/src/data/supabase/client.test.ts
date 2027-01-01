@@ -140,6 +140,24 @@ describe("session changes with the installed Supabase SDK", () => {
     mocks.createClient.mockImplementation((...args: unknown[]) => ({ auth: {}, options: args[2] }));
   });
 
+  it.each([true, false])("publishes a verified session only to the selected store (remember=%s)", async remember => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(user)));
+    const { supabase, captureSessionRevision, publishVerifiedSession } = await import("./client");
+    const { getRawBrowserStorage } = await import("../browser-storage");
+    const { setRememberSessionPreference } = await import("./auth-session-storage");
+    await supabase!.auth.getSession();
+    setRememberSessionPreference(!remember);
+    const current = captureSessionRevision();
+    const grant = session(user, 3600, "verified");
+    const result = await publishVerifiedSession(grant, remember, current);
+    expect(result.error).toBeNull();
+    const slot = "bhashayantra:web:auth:" + key;
+    const saved = getRawBrowserStorage(remember ? "local" : "session").getItem(slot);
+    expect(JSON.parse(saved!)).toMatchObject({ user, access_token: grant.access_token });
+    expect(getRawBrowserStorage(remember ? "session" : "local").getItem(slot)).toBeNull();
+    expect(current()).toBe(false);
+  });
+
   it.each([true, false])("preserves a published successor when an in-flight refresh succeeds=%s", async succeeds => {
     const pendingWrites: Array<() => void> = [];
     vi.stubGlobal("navigator", { locks: { request: (_name: string, write: () => void) =>
