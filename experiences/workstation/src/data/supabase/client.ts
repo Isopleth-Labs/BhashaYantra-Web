@@ -1,4 +1,4 @@
-import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
+import { AuthRefreshDiscardedError, AuthRetryableFetchError, createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 
 import { authSessionStorage, setRememberSessionPreference } from "@/data/supabase/auth-session-storage";
 import { getRawBrowserStorage } from "@/data/browser-storage";
@@ -22,11 +22,11 @@ const workstationStorageKey = publicConfig
 // Serialize just the synchronous storage commit, never network or CAPTCHA work.
 // The shared revision also catches a logout that leaves an already-empty slot.
 const revisionKey = "bhashayantra:web:auth:revision:" + workstationStorageKey;
-function commit(key: string, write: () => void) {
-  if (key !== workstationStorageKey) return write();
+function commit(write: () => void, changesSession = true, afterWrite?: () => void) {
   const update = () => {
     write();
-    getRawBrowserStorage("local").setItem(revisionKey, crypto.randomUUID());
+    if (changesSession) getRawBrowserStorage("local").setItem(revisionKey, crypto.randomUUID());
+    afterWrite?.();
   };
   if (globalThis.navigator?.locks) return navigator.locks.request(revisionKey, update);
   return update();
@@ -39,15 +39,44 @@ export function captureSessionRevision() {
     && previous === (workstationStorageKey && authSessionStorage.getItem(workstationStorageKey));
 }
 
+// Scope the ownership snapshot to the main SDK's auth operation. This SDK
+// lock is local to the client; only commit() takes the cross-tab Web Lock.
+let mainOperation: { current: () => boolean } | undefined;
+async function mainAuthOperation<R>(_name: string, _timeout: number, run: () => Promise<R>) {
+  mainOperation = { current: captureSessionRevision() };
+  try {
+    return await run();
+  } finally {
+    mainOperation = undefined;
+  }
+}
+
+async function writeMainStorage(key: string, write: () => void, saving: boolean) {
+  const operation = mainOperation;
+  await commit(() => {
+    if (!operation?.current()) {
+      // The SDK treats a retryable save error as a failed refresh without
+      // running its permanent-error cleanup or emitting TOKEN_REFRESHED.
+      if (saving) throw new AuthRetryableFetchError("Refresh superseded by a session change", 409);
+      throw new AuthRefreshDiscardedError();
+    }
+    write();
+  }, key === workstationStorageKey, () => {
+    // SDK cleanup removes the session and its metadata in separate steps.
+    if (operation) operation.current = captureSessionRevision();
+  });
+}
+
 export const supabase: SupabaseClient | null = publicConfig && workstationStorageKey
   ? createClient(publicConfig.url, publicConfig.publishableKey, {
       auth: {
         persistSession: true,
         storage: {
           getItem: authSessionStorage.getItem,
-          setItem: (key, value) => commit(key, () => authSessionStorage.setItem(key, value)),
-          removeItem: key => commit(key, () => authSessionStorage.removeItem(key)),
+          setItem: (key, value) => writeMainStorage(key, () => authSessionStorage.setItem(key, value), true),
+          removeItem: key => writeMainStorage(key, () => authSessionStorage.removeItem(key), false),
         },
+        lock: mainAuthOperation,
         storageKey: workstationStorageKey,
         autoRefreshToken: true,
         detectSessionInUrl: false,
@@ -56,10 +85,14 @@ export const supabase: SupabaseClient | null = publicConfig && workstationStorag
     })
   : null;
 
+class LogoutSupersededError extends Error {
+  constructor() { super("Session changed during logout"); }
+}
+
 export function clearWorkstationSessionStorage(current: () => boolean) {
   if (!workstationStorageKey) return;
-  return commit(workstationStorageKey, () => {
-    if (!current()) throw new Error("Session changed during logout");
+  return commit(() => {
+    if (!current()) throw new LogoutSupersededError();
     for (const suffix of ["", "-code-verifier", "-user"]) {
       authSessionStorage.removeItem(workstationStorageKey + suffix);
     }
@@ -71,19 +104,28 @@ export function clearWorkstationSessionStorage(current: () => boolean) {
 export async function signOutCapturedSession(current: () => boolean) {
   if (!publicConfig || !workstationStorageKey || !current()) return;
   const snapshot = authSessionStorage.getItem(workstationStorageKey);
+  const storageKey = `bhashayantra-web-logout-${crypto.randomUUID()}`;
+  const privateStorage = new Map<string, string>();
+  if (snapshot !== null) privateStorage.set(storageKey, snapshot);
   const scoped = createClient(publicConfig.url, publicConfig.publishableKey, {
     auth: {
-      storageKey: workstationStorageKey, persistSession: true, skipAutoInitialize: true,
+      storageKey, persistSession: true, skipAutoInitialize: true,
       autoRefreshToken: false, detectSessionInUrl: false,
       storage: {
-        getItem: key => key === workstationStorageKey ? snapshot : null,
-        setItem: () => { throw new Error("Cannot replace session during logout"); },
-        removeItem: key => key === workstationStorageKey ? clearWorkstationSessionStorage(current) : undefined,
+        getItem: key => privateStorage.get(key) ?? null,
+        setItem: (key, value) => { privateStorage.set(key, value); },
+        removeItem: key => { privateStorage.delete(key); },
       },
     },
   });
   try {
-    return await scoped.auth.signOut({ scope: "local" });
+    const result = await scoped.auth.signOut({ scope: "local" });
+    try {
+      await clearWorkstationSessionStorage(current);
+    } catch (error) {
+      if (!(error instanceof LogoutSupersededError)) throw error;
+    }
+    return result;
   } finally {
     await scoped.auth.dispose();
   }
@@ -102,7 +144,7 @@ export async function publishVerifiedSession(session: Session, remember: boolean
       storage: {
         getItem: () => null,
         removeItem: () => {},
-        setItem: (key, value) => commit(key, () => {
+        setItem: (key, value) => commit(() => {
           const next = JSON.parse(value);
           if (key !== workstationStorageKey || !current() || next.access_token !== session.access_token
             || next.user?.id !== session.user.id) throw new Error("Session changed before publication");

@@ -1,8 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Session } from "@supabase/supabase-js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ preview: vi.fn(() => false), createClient: vi.fn((...args: unknown[]) => ({ auth: {}, options: args[2] })) }));
 vi.mock("@/application/browser-mode", () => ({ isLocalMigrationPreview: mocks.preview }));
-vi.mock("@supabase/supabase-js", () => ({ createClient: mocks.createClient }));
+vi.mock("@supabase/supabase-js", async importOriginal => ({
+  ...await importOriginal<typeof import("@supabase/supabase-js")>(),
+  createClient: mocks.createClient,
+}));
 
 describe("browser public Supabase configuration", () => {
   beforeEach(() => { vi.resetModules(); vi.unstubAllEnvs(); mocks.preview.mockReturnValue(false); mocks.createClient.mockClear(); });
@@ -88,7 +92,8 @@ describe("browser public Supabase configuration", () => {
         });
         const pending = operation === "logout" ? client.signOutCapturedSession(current)
           : client.publishVerifiedSession(next as Parameters<typeof client.publishVerifiedSession>[0], false, current);
-        await expect(pending).rejects.toThrow("Session changed");
+        if (operation === "logout") await expect(pending).resolves.toBeUndefined();
+        else await expect(pending).rejects.toThrow("Session changed");
         expect(authSessionStorage.getItem(key)).toBe(successor);
       }
       expect(request).toHaveBeenCalledTimes(2);
@@ -96,5 +101,111 @@ describe("browser public Supabase configuration", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("session changes with the installed Supabase SDK", () => {
+  const key = "sb-abcdefghijklmnopqrst-auth-token";
+  const user = { id: "original", aud: "authenticated", app_metadata: {}, user_metadata: {}, created_at: "" };
+  function session(owner: typeof user, seconds: number, tag: string): Session {
+    const expires_at = Math.floor(Date.now() / 1000) + seconds;
+    const jwt = ["eyJhbGciOiJIUzI1NiJ9", Buffer.from(JSON.stringify({ exp: expires_at, sub: owner.id })).toString("base64url"), "c2ln"].join(".");
+    return { access_token: jwt, refresh_token: ["fixture", tag].join("-"), expires_at,
+      expires_in: seconds, token_type: "bearer", user: owner };
+  }
+
+  const broadcasts: Array<{ channel: string; event: string }> = [];
+  beforeEach(async () => {
+    vi.resetModules();
+    vi.stubEnv("VITE_SUPABASE_URL", "https://abcdefghijklmnopqrst.supabase.co");
+    vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_synthetic_public_fixture");
+    vi.stubGlobal("window", { addEventListener: () => {}, removeEventListener: () => {} });
+    vi.stubGlobal("document", { visibilityState: "hidden" });
+    vi.stubGlobal("BroadcastChannel", class extends EventTarget {
+      constructor(private channel: string) { super(); }
+      postMessage({ event }: { event: string }) { broadcasts.push({ channel: this.channel, event }); }
+      close() {}
+    });
+    broadcasts.length = 0;
+    const sdk = await vi.importActual<typeof import("@supabase/supabase-js")>("@supabase/supabase-js");
+    mocks.createClient.mockImplementation((...args: unknown[]) => sdk.createClient(
+      ...(args as Parameters<typeof sdk.createClient>),
+    ) as unknown as ReturnType<typeof mocks.createClient>);
+  });
+  afterEach(async () => {
+    const { supabase } = await import("./client");
+    await supabase?.auth.dispose();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    mocks.createClient.mockImplementation((...args: unknown[]) => ({ auth: {}, options: args[2] }));
+  });
+
+  it.each([true, false])("preserves a published successor when an in-flight refresh succeeds=%s", async succeeds => {
+    const pendingWrites: Array<() => void> = [];
+    vi.stubGlobal("navigator", { locks: { request: (_name: string, write: () => void) =>
+      new Promise<void>((resolve, reject) => pendingWrites.push(() => {
+        try { write(); resolve(); } catch (error) { reject(error); }
+      })),
+    } });
+    const successor = session({ ...user, id: "successor" }, 3600, "successor");
+    const rotated = session(user, 3600, "rotated");
+    let respondToRefresh!: (result: Response) => void;
+    const fetch = vi.fn((url: string) => {
+      if (url.endsWith("/user")) return Promise.resolve(Response.json(successor.user));
+      if (url.endsWith("/token?grant_type=refresh_token")) {
+        return new Promise<Response>(resolve => { respondToRefresh = resolve; });
+      }
+      throw new Error("Unexpected auth request");
+    });
+    vi.stubGlobal("fetch", fetch);
+    const { supabase, captureSessionRevision, publishVerifiedSession } = await import("./client");
+    const { authSessionStorage } = await import("./auth-session-storage");
+    await supabase!.auth.getSession();
+    authSessionStorage.setItem(key, JSON.stringify(session(user, -60, "original")));
+    const discarded = supabase!.auth.refreshSession();
+    const outcome = discarded.catch((error: unknown) => ({ error, data: { session: null } }));
+    await vi.waitFor(() => expect(respondToRefresh).toBeTypeOf("function"));
+    const publication = publishVerifiedSession(successor, true, captureSessionRevision());
+    await vi.waitFor(() => expect(pendingWrites).toHaveLength(1));
+    respondToRefresh(succeeds ? Response.json(rotated)
+      : Response.json({ code: "refresh_token_not_found", msg: "Fixture expired" }, { status: 400 }));
+    await vi.waitFor(() => expect(pendingWrites).toHaveLength(2));
+    const concurrent = supabase!.auth.getSession();
+    pendingWrites.shift()!();
+    expect((await publication).error).toBeNull();
+    pendingWrites.shift()!();
+    const result = await outcome;
+    expect(result.error).toMatchObject({ message: expect.stringMatching(/superseded|discarded/i) });
+    expect(result.data.session).toBeNull();
+    expect(JSON.parse(authSessionStorage.getItem(key)!)).toMatchObject({ user: successor.user });
+    expect(broadcasts.filter(({ event }) => event === "TOKEN_REFRESHED" || event === "SIGNED_OUT")).toEqual([]);
+    expect((await concurrent).data.session?.user.id).toBe(successor.user.id);
+  });
+
+  it("revokes an expiring captured grant without broadcasting it or removing the successor", async () => {
+    const rotated = session(user, 3600, "rotated");
+    const successor = session({ ...user, id: "successor" }, 3600, "successor");
+    vi.stubGlobal("navigator", { locks: { request: (_name: string, write: () => void) => Promise.resolve().then(write) } });
+    const fetch = vi.fn(async (url: string, options?: RequestInit) => {
+      if (url.endsWith("/token?grant_type=refresh_token")) return Response.json(rotated);
+      if (url.endsWith("/user")) return Response.json(successor.user);
+      if (url.endsWith("/logout?scope=local")) {
+        expect(new Headers(options?.headers).get("authorization")).toBe(`Bearer ${rotated.access_token}`);
+        expect(authSessionStorage.getItem(key)).toBe(original);
+        await publishVerifiedSession(successor, true, captureSessionRevision());
+        return new Response(null, { status: 204 });
+      }
+      throw new Error("Unexpected auth request");
+    });
+    vi.stubGlobal("fetch", fetch);
+    const { supabase, signOutCapturedSession, captureSessionRevision, publishVerifiedSession } = await import("./client");
+    const { authSessionStorage } = await import("./auth-session-storage");
+    await supabase!.auth.getSession();
+    const original = JSON.stringify(session(user, 10, "original"));
+    authSessionStorage.setItem(key, original);
+    await expect(signOutCapturedSession(captureSessionRevision())).resolves.toEqual({ error: null });
+    expect(fetch.mock.calls.filter(([url]) => url.endsWith("/logout?scope=local"))).toHaveLength(1);
+    expect(JSON.parse(authSessionStorage.getItem(key)!)).toMatchObject({ user: successor.user });
+    expect(broadcasts.filter(({ channel }) => channel === key).map(({ event }) => event)).toEqual(["SIGNED_IN"]);
   });
 });
