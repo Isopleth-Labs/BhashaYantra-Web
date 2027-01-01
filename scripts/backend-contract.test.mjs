@@ -132,7 +132,7 @@ function runtime({ network, environment = {}, sdk, abortSignal = AbortSignal, bo
     return loadedModule.exports;
   }
   return {
-    calls, sdkCalls, httpClientCalls, load,
+    calls, sdkCalls, httpClientCalls, load, variables,
     async invokeRequest(name, request) {
       const file = `supabase/functions/${name}/index.ts`;
       load(file);
@@ -1158,8 +1158,9 @@ const issuedLink = {
 };
 const binding = { id: orderId, link: issuedLink.id, status: 'link_created' };
 
-function checkoutFixture(reservation, respond) {
-  const app = runtime({ network: call => {
+const creationOn = { RAZORPAY_CHECKOUT_CREATION_ENABLED: 'true' };
+function checkoutFixture(reservation, respond, environment = creationOn) {
+  const app = runtime({ environment, network: call => {
     if (call.url === serviceUrl + '/auth/v1/user') return json({ id: userId, email });
     if (call.url === cacheUrl) return json({ result: [1, 1, 60] });
     if (call.url.endsWith('/rpc/reserve_payment_order')) return json(reservation);
@@ -1170,8 +1171,96 @@ function checkoutFixture(reservation, respond) {
   return { invoke, calls: app.calls };
 }
 
+test('paused checkout refuses new reservations even with credentials and client override fields', async () => {
+  for (const flag of [undefined, '', 'false', '1', 'TRUE', 'true ']) {
+    const fixture = checkoutFixture(reservedOrder, () => json([]), { RAZORPAY_CHECKOUT_CREATION_ENABLED: flag });
+    const response = await fixture.invoke({ requestId: orderId, RAZORPAY_CHECKOUT_CREATION_ENABLED: 'true' });
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).code, 'CHECKOUT_DISABLED');
+    assert.deepEqual(fixture.calls.map(c => new URL(c.url).pathname), ['/auth/v1/user', '/', '/rest/v1/payment_orders']);
+    const query = new URL(fixture.calls.at(-1).url).searchParams;
+    assert.equal(query.get('user_id'), 'eq.' + userId);
+    assert.equal(query.get('checkout_key'), 'eq.' + orderId);
+  }
+  const fresh = checkoutFixture(reservedOrder, () => json([]), {});
+  assert.equal((await fresh.invoke()).status, 503);
+  assert.equal(fresh.calls.length, 3);
+  assert.equal(new URL(fresh.calls.at(-1).url).pathname, '/rest/v1/payment_orders');
+});
+
+test('paused checkout recovers an existing link but cannot create one from a retryable reservation', async () => {
+  for (const fields of [{}, { requestId: orderId }, { recoverOrderId: orderId }]) {
+    for (const exists of [true, false]) {
+      const saved = { ...reservedOrder, fresh: false, retry_create: true };
+      const fixture = checkoutFixture(saved, path => {
+        if (path === '/rest/v1/payment_orders') return json([saved]);
+        if (path === '/v1/payment_links') return json({ payment_links: exists ? [issuedLink] : [] });
+        if (path.endsWith('/reconcile_payment_link')) return json(binding);
+        throw new Error('unexpected call');
+      }, {});
+      const result = await fixture.invoke(fields);
+      const body = await result.json();
+      assert.equal(result.status, exists ? 200 : 503);
+      assert.equal(body.orderId, orderId);
+      if (exists) assert.equal(body.checkoutUrl, issuedLink.short_url);
+      else assert.equal(body.code, 'CHECKOUT_UNCONFIRMED');
+      const rpc = JSON.parse(fixture.calls.find(call => call.url.endsWith('/reserve_payment_order')).body);
+      assert.deepEqual([rpc.p_user, rpc.p_recover, rpc.p_key], [userId, orderId, null]);
+      assert.deepEqual(fixture.calls.filter(c => new URL(c.url).hostname === 'api.razorpay.com').map(c => c.url),
+        ['https://api.razorpay.com/v1/payment_links?reference_id=' + reference]);
+    }
+  }
+});
+
+test('paused checkout exposes only validated owner-scoped plan conflicts without reserving anything', async () => {
+  const other = { ...reservedOrder, plan_code: 'exam-90', amount_paise: 34900, duration_days: 90 };
+  for (const row of [other, { ...other, user_id: orderId }, { ...other, amount_paise: 1 }]) {
+    const fixture = checkoutFixture(reservedOrder, () => json([row]), {});
+    const response = await fixture.invoke();
+    const body = await response.json();
+    assert.equal(fixture.calls.length, 3);
+    assert.equal(new URL(fixture.calls.at(-1).url).searchParams.get('user_id'), 'eq.' + userId);
+    if (row === other) assert.deepEqual(body.pendingOrder, { orderId, planCode: 'exam-90' });
+    else assert.equal(body.pendingOrder, undefined);
+  }
+});
+
+test('checkout shutdown between reservation and issuance blocks the POST and subsequent reservations', async () => {
+  const app = runtime({ environment: creationOn, network: call => {
+    if (call.url === serviceUrl + '/auth/v1/user') return json({ id: userId, email });
+    if (call.url === cacheUrl) return json({ result: [1, 1, 60] });
+    if (call.url.endsWith('/reserve_payment_order')) {
+      app.variables.RAZORPAY_CHECKOUT_CREATION_ENABLED = 'false';
+      return json(reservedOrder);
+    }
+    return json([]);
+  } });
+  const request = () => app.invoke('create-payment-link', { planCode: 'exam-30' }, { authorization: 'Bearer ' + token() });
+  const interrupted = await request();
+  assert.equal(interrupted.status, 503);
+  assert.equal((await interrupted.json()).orderId, orderId);
+  assert.equal((await (await request()).json()).code, 'CHECKOUT_DISABLED');
+  assert.equal(app.calls.filter(c => c.url.endsWith('/reserve_payment_order')).length, 1);
+  assert.equal(app.calls.some(c => new URL(c.url).hostname === 'api.razorpay.com'), false);
+});
+
+test('paused checkout still cancels the bound link and acknowledges the original order', async () => {
+  let cancels = 0;
+  const fixture = checkoutFixture({ ...reservedOrder, fresh: false, provider_link_id: issuedLink.id }, path => {
+    if (path === '/v1/payment_links') return json({ payment_links: [cancels ? { ...issuedLink, status: 'cancelled' } : issuedLink] });
+    if (path === '/v1/payment_links/' + issuedLink.id + '/cancel') { cancels++; return json({}); }
+    if (path.endsWith('/reconcile_payment_link')) return json({ ...binding, status: 'cancelled' });
+    throw new Error('unexpected call');
+  }, { RAZORPAY_CHECKOUT_CREATION_ENABLED: 'false' });
+  const response = await fixture.invoke({ cancelOrderId: orderId });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { orderId, status: 'cancelled' });
+  assert.equal(cancels, 1);
+  assert.equal(fixture.calls.some(call => call.url.endsWith('/payment_links/')), false);
+});
+
 test('the server controls hosted checkout amount and never accepts a client price override', async () => {
-  const app = runtime({ network: call => {
+  const app = runtime({ environment: creationOn, network: call => {
     if (call.url === `${serviceUrl}/auth/v1/user`) return json({ id: userId, email });
     if (call.url === cacheUrl) return json({ result: [1, 1, 60] });
     if (call.url === `${serviceUrl}/rest/v1/rpc/reserve_payment_order`) {
@@ -1375,7 +1464,7 @@ test('plan switch waits for recorded cancellation before a new checkout and tole
   let cancelled = false;
   let creates = 0;
   let cancels = 0;
-  const app = runtime({ network: call => {
+  const app = runtime({ environment: creationOn, network: call => {
     if (call.url === serviceUrl + '/auth/v1/user') return json({ id: userId, email });
     if (call.url === cacheUrl) return json({ result: [1, 1, 60] });
     if (call.url.endsWith('/rpc/reserve_payment_order')) {
@@ -1422,6 +1511,62 @@ test('plan switch waits for recorded cancellation before a new checkout and tole
   assert.deepEqual([cancels, creates], [1, 0]);
   assert.equal((await (await request(selected)).json()).orderId, nextId);
   assert.deepEqual([cancels, creates], [1, 1]);
+});
+
+test('cancellation acknowledges an exact webhook commit when provider read-back lags or fails', async () => {
+  const pending = { ...reservedOrder, fresh: false, status: 'link_created', provider_link_id: issuedLink.id };
+  const committed = { ...pending, status: 'cancelled', checkout_url: null };
+  for (const [lookup, row, expected] of [
+    ['stale', committed, 200], ['timeout', committed, 200], ['empty', committed, 200],
+    ['stale', pending, 503], ['timeout', null, 503], ['empty', { ...committed, status: 'paid' }, 503],
+    ['stale', { ...committed, provider_link_id: 'plink_Other' }, 503],
+    ['stale', { ...committed, provider_reference: 'other' }, 503],
+    ['stale', { ...committed, checkout_url: issuedLink.short_url }, 503],
+  ]) {
+    let cancelled = false;
+    const fixture = checkoutFixture(pending, path => {
+      if (path === '/v1/payment_links/' + issuedLink.id + '/cancel') {
+        cancelled = true; // webhook commits before checkout can observe the provider's new status
+        throw new Error('lost acknowledgement');
+      }
+      if (path === '/v1/payment_links') {
+        if (cancelled && lookup === 'timeout') throw new Error('lookup timeout');
+        return json({ payment_links: cancelled && lookup === 'empty' ? [] : [issuedLink] });
+      }
+      if (path === '/rest/v1/payment_orders' && cancelled) return json(row ? [row] : []);
+      throw new Error('unexpected action');
+    });
+    const result = await fixture.invoke({ cancelOrderId: orderId });
+    const body = await result.json();
+    assert.equal(result.status, expected, lookup);
+    if (expected === 200) assert.deepEqual(body, { orderId, status: 'cancelled' });
+    else assert.equal(body.code, 'CHECKOUT_UNCONFIRMED');
+    const read = new URL(fixture.calls.at(-1).url);
+    assert.equal(read.pathname, '/rest/v1/payment_orders');
+    assert.equal(read.searchParams.get('id'), 'eq.' + orderId);
+    assert.equal(read.searchParams.get('user_id'), 'eq.' + userId);
+    const links = 'https://api.razorpay.com/v1/payment_links';
+    const lookupUrl = links + '?reference_id=' + reference;
+    assert.deepEqual(fixture.calls.map(c => c.url), [
+      serviceUrl + '/auth/v1/user', cacheUrl, serviceUrl + '/rest/v1/rpc/reserve_payment_order',
+      lookupUrl, links + '/' + issuedLink.id + '/cancel', lookupUrl,
+      serviceUrl + '/rest/v1/payment_orders' + read.search,
+    ]);
+  }
+});
+
+test('conflicting cancellation lookups cannot fall back to a stored acknowledgement', async () => {
+  for (const links of [[issuedLink, issuedLink], [{ ...issuedLink, id: 'plink_Other' }], [{ ...issuedLink, amount: 1 }]]) {
+    let cancelled = false;
+    const fixture = checkoutFixture({ ...reservedOrder, fresh: false }, path => {
+      if (path.endsWith('/cancel')) { cancelled = true; return json({}); }
+      return json({ payment_links: cancelled ? links : [issuedLink] });
+    });
+    const response = await fixture.invoke({ cancelOrderId: orderId });
+    assert.equal(response.status, 503);
+    assert.equal(cancelled, true);
+    assert.equal(fixture.calls.some(c => c.url.includes('/payment_orders?')), false);
+  }
 });
 
 test('cancellation is confirmed from provider state, even after transport loss', async () => {
@@ -1771,7 +1916,7 @@ test('billing and webhook transport deadlines return only safe failures without 
   ]) {
     await t.test(`${fixture.name}:${fixture.path}`, async () => {
       const probe = deadlineProbe();
-      const app = runtime({ abortSignal: probe.abortSignal, network: call => {
+      const app = runtime({ environment: fixture.name === 'create-payment-link' ? creationOn : {}, abortSignal: probe.abortSignal, network: call => {
         const pathname = new URL(call.url).pathname;
         if (pathname === fixture.path) return probe.stall(call, fixture.milliseconds);
         if (pathname === '/auth/v1/user') return json({ id: userId, email });
