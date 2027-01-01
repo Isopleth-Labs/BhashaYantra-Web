@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import ts from 'typescript';
 import { prepareV2Headers } from './v2-turnstile-csp.mjs';
 
 function requireMatch(condition) {
@@ -92,14 +93,26 @@ export function validateRelease(root, manifest, pins, observed) {
     const file = 'functions/_shared/' + helper + '.ts';
     requireMatch(read(rollback, file).trim() && read(candidate, file) === read(rollback, file));
   }
-  const bindings = [origin, captchaOrigin, supabaseOrigin, manifest.publishableKey];
-  for (const [name] of inventory(join(candidate, 'app'))) {
-    if (!name.endsWith('.js')) continue;
-    const code = read(join(candidate, 'app'), name);
-    requireMatch(!code.includes('https://challenges.cloudflare.com/turnstile/'));
-    for (const [i, value] of bindings.entries()) if (value && code.includes(value)) bindings[i] = null;
+  const bindings = new Set([origin, captchaOrigin, supabaseOrigin, manifest.publishableKey]);
+  // Check decoded JS literals, including escaped and scheme-relative URLs.
+  // Computed runtime URLs still rely on the pinned, self-only script CSP.
+  function checkLiteral(node) {
+    if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node)) {
+      const value = node.text;
+      bindings.delete(value);
+      if (URL.canParse(value, origin)) {
+        requireMatch(new URL(value, origin).hostname.replace(/\.$/u, '') !== 'challenges.cloudflare.com');
+      }
+    }
+    ts.forEachChild(node, checkLiteral);
   }
-  requireMatch(bindings.every(value => value === null));
+  for (const [name] of inventory(join(candidate, 'app'))) {
+    if (!/\.[cm]?js$/i.test(name)) continue;
+    const source = ts.createSourceFile(name, read(join(candidate, 'app'), name), ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
+    requireMatch(source.parseDiagnostics.length === 0);
+    checkLiteral(source);
+  }
+  requireMatch(bindings.size === 0);
   if (observed !== undefined) {
     requireMatch(['candidate', 'rollback'].includes(observed) && packageDigest(join(root, 'observed')) === pins[observed]);
   }

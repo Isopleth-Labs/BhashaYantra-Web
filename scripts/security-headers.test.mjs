@@ -98,6 +98,16 @@ test('paired V2 artifacts, independent settings, drift and restoration', async t
     assert.throws(() => validateRelease(root, manifest, { ...pins, candidate: packageDigest(next) }));
   }
   await put(next, 'settings.json', settings);
+  const bundle = 'app/assets/app.js';
+  const contents = await readFile(join(next, bundle), 'utf8');
+  for (const literal of ['"//CHALLENGES.CLOUDFLARE.COM/turnstile/v0/api.js"',
+    '"https://challenges\\u002ecloudflare.com/turnstile/v0/api.js"']) {
+    await put(next, bundle, contents + ';' + literal);
+    assert.throws(() => validateRelease(root, manifest, { ...pins, candidate: packageDigest(next) }));
+  }
+  await put(next, bundle, contents.replace(manifest.captchaOrigin, manifest.captchaOrigin + '.invalid'));
+  assert.throws(() => validateRelease(root, manifest, { ...pins, candidate: packageDigest(next) }));
+  await put(next, bundle, contents);
   await put(next, '_headers', headers);
   assert.throws(() => validateRelease(root, manifest, { ...pins, candidate: packageDigest(next) }));
   await put(next, '_headers', prepared.headers);
