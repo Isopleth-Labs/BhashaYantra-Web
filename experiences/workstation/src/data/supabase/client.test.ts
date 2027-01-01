@@ -141,6 +141,7 @@ describe("session changes with the installed Supabase SDK", () => {
   });
 
   it.each([true, false])("publishes a verified session only to the selected store (remember=%s)", async remember => {
+    vi.stubGlobal("navigator", { locks: { request: (_name: string, write: () => void) => Promise.resolve().then(write) } });
     vi.stubGlobal("fetch", vi.fn(async () => Response.json(user)));
     const { supabase, captureSessionRevision, publishVerifiedSession } = await import("./client");
     const { getRawBrowserStorage } = await import("../browser-storage");
