@@ -305,8 +305,10 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       if (active && startupNotification === notificationGeneration.current && canHydrateAutomatically(null)) void hydrateSession(null);
     });
     const handleAuthChange = (event: AuthChangeEvent, session: Session | null, current = () => true, hasTabSession = false) => {
+      // Private peers can broadcast SDK events on the project channel. A
+      // foreign grant must not cancel a challenge or supersede a queued refresh.
+      if (!active || (session && !isStoredSession(session))) return;
       const notification = ++notificationGeneration.current;
-      if (!active) return;
       // The provider survives a form remount. A different remembered session
       // or logout supersedes both the frame and a dispatched request.
       // Do not sign out the successor or interrupt same-token refocus.

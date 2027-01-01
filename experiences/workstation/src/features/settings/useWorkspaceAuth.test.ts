@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   cleanup: [] as (() => void)[],
   listener: null as null | ((event: string, session: unknown) => void),
   peerLogout: null as null | ((current: () => boolean, hasTabSession?: boolean) => void),
+  isStoredSession: vi.fn(() => true),
   currentSession: null as null | { access_token: string; user: { id: string } },
   otpCurrentSession: null as null | { access_token: string; refresh_token: string; user: { id: string } },
   scope: "guest" as string,
@@ -59,11 +60,11 @@ vi.mock("react", () => ({
 vi.mock("react/jsx-runtime", () => ({ jsx: (_type: unknown, props: unknown) => ({ props }) }));
 vi.mock("@/data/supabase/client", () => ({
   isSupabaseConfigured: true,
-  isStoredSession: vi.fn(() => true),
   subscribeWorkstationLogout: (listener: NonNullable<typeof mocks.peerLogout>) => {
     mocks.peerLogout = listener;
     return () => { mocks.peerLogout = null; };
   },
+  isStoredSession: mocks.isStoredSession,
   clearWorkstationSessionStorage: mocks.clearWorkstationSessionStorage,
   signOutCapturedSession: () => mocks.signOut({ scope: "local" }),
   captureSessionRevision: () => {
@@ -866,6 +867,31 @@ describe("browser authentication lifecycle", () => {
     expect(mocks.scope).toBe("account-b");
     expect(mocks.currentSession).toBe(remaining);
     expect(mocks.signOut).not.toHaveBeenCalled();
+  });
+
+  it("keeps a queued local refresh when another private tab broadcasts a different session", async () => {
+    mocks.currentSession = session;
+    await mountController();
+    const local = { ...session, access_token: syntheticToken("local-rotation") };
+    const foreign = { access_token: syntheticToken("peer-rotation"), user: { id: "account-b" } };
+    mocks.isStoredSession.mockReturnValueOnce(true).mockReturnValueOnce(false);
+    mocks.listener?.("TOKEN_REFRESHED", local);
+    mocks.listener?.("TOKEN_REFRESHED", foreign);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.getClaims).toHaveBeenLastCalledWith(local.access_token);
+    expect((await renderController()).identity?.userId).toBe(session.user.id);
+  });
+
+  it("ignores a private peer refresh during an open security check", async () => {
+    const auth = await mountController();
+    const proof = deferred<string>();
+    mocks.challenge.mockReturnValueOnce(proof.promise);
+    const attempt = auth.signIn(credentials);
+    mocks.isStoredSession.mockReturnValueOnce(false);
+    mocks.listener?.("TOKEN_REFRESHED", { access_token: syntheticToken("private-peer"), user: { id: "account-b" } });
+    expect(mocks.challenge.mock.calls[0][1].aborted).toBe(false);
+    proof.resolve("current-proof");
+    expect(await attempt).toBe(true);
   });
 
   it("preserves the challenge across a same-session refocus and accepts its own grant event", async () => {
