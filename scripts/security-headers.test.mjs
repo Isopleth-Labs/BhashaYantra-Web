@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdir, mkdtemp, writeFile, rm, cp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { validateRelease, packageDigest, bindV2Verifier, bindV2Handler } from './v2-release.mjs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { prepareV2Headers } from './v2-turnstile-csp.mjs';
@@ -42,6 +45,67 @@ test('V2 Workstation grants only frame access to an isolated static CAPTCHA orig
   assert.match(result.captcha._headers, /frame-ancestors https:\/\/login\.example\.test;/);
   assert.match(result.captcha._headers, /default-src 'none'; script-src 'self' https:\/\/challenges\.cloudflare\.com;/);
   assert.doesNotMatch(result.headers, /challenges\.cloudflare\.com/);
+});
+
+test('paired V2 artifacts, independent settings, drift and restoration', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'v2-release-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const policy = "default-src 'none'; script-src 'self'; frame-src 'self'";
+  const policies = { '/workstation/': policy };
+  const headers = ['/workstation/', '/workstation/index.html'].map(route => route + '\n  Content-Security-Policy: ' + policy).join('\n');
+  const prepared = prepareV2Headers(policies, headers, manifest);
+  const { target, origin, supabaseOrigin, authSiteKey, otpSiteKey } = manifest;
+  const next = join(root, 'candidate');
+  const previous = join(root, 'rollback');
+  const put = (dir, file, data) => writeFile(join(dir, file), typeof data === 'string' ? data : JSON.stringify(data));
+  let settings;
+  for (const dir of [previous, next]) {
+    const active = dir === next;
+    const host = new URL(active ? manifest.captchaOrigin : origin).hostname;
+    for (const sub of ['app/assets', 'functions/request-email-otp', 'functions/_shared']) await mkdir(join(dir, sub), { recursive: true });
+    await put(dir, 'app/index.html', '<script src="/workstation/assets/app.js"></script>');
+    await put(dir, 'app/assets/app.js', [origin, manifest.captchaOrigin, supabaseOrigin, manifest.publishableKey]);
+    const adapter = 'import { betaSecurityCommand } from "./beta-security-store.ts";';
+    await put(dir, 'functions/_shared/rate-limit.ts', active ? bindV2Verifier(adapter) : adapter);
+    const handler = 'const body = input as Partial<OtpChallengeMetadata>;\n    if (!isBetaOtpRecipient(email)) return;\n    const challenge = await createOtpChallenge({});';
+    await put(dir, 'functions/request-email-otp/index.ts', active ? bindV2Handler(handler) : handler);
+    const helpers = ['security', 'otp-cache', 'beta-security-store', 'valkey-tls', 'resend-beta-transport', 'brevo-transport'];
+    for (const file of ['worker.mjs', ...helpers.map(n => 'functions/_shared/' + n + '.ts')]) {
+      await put(dir, file, 'synthetic-' + file);
+    }
+    await put(dir, 'policies.json', active ? prepared.policies : policies);
+    await put(dir, '_headers', active ? prepared.headers : headers);
+    const widget = siteKey => ({ siteKey, domains: [host], mode: 'managed' });
+    settings = { target, origin, supabaseOrigin, authWidget: widget(authSiteKey), otpWidget: widget(otpSiteKey),
+      nativeCaptcha: active ? 'turnstile' : null, otpExpectedHostname: active ? host : null,
+      nativeWidgetKey: active ? authSiteKey : null, otpWidgetKey: active ? otpSiteKey : null };
+    await put(dir, 'settings.json', settings);
+  }
+  await mkdir(join(next, 'captcha'));
+  for (const [name, data] of Object.entries(prepared.captcha)) await put(next, 'captcha/' + name, data);
+  await cp('backend/supabase/functions/_shared/turnstile.ts', join(next, 'functions/_shared/turnstile.ts'));
+  const pins = { candidate: packageDigest(next), rollback: packageDigest(previous) };
+  assert.equal(validateRelease(root, manifest, pins).activation, 'HOLD');
+  assert.throws(() => validateRelease(root, manifest, pins, 'rollback'));
+  await cp(previous, join(root, 'observed'), { recursive: true });
+  assert.equal(validateRelease(root, manifest, pins, 'rollback').compared, 'rollback');
+  assert.throws(() => validateRelease(root, manifest, pins, 'candidate'));
+  await put(root, 'observed/settings.json', settings);
+  assert.throws(() => validateRelease(root, manifest, pins, 'rollback'));
+  for (const drift of [{ target: 'v1' }, { origin: manifest.captchaOrigin }, { nativeCaptcha: null },
+    { otpExpectedHostname: 'login.example.test' }, { otpWidgetKey: authSiteKey }, { authWidget: settings.otpWidget }]) {
+    await put(next, 'settings.json', { ...settings, ...drift });
+    assert.throws(() => validateRelease(root, manifest, { ...pins, candidate: packageDigest(next) }));
+  }
+  await put(next, 'settings.json', settings);
+  await put(next, '_headers', headers);
+  assert.throws(() => validateRelease(root, manifest, { ...pins, candidate: packageDigest(next) }));
+  await put(next, '_headers', prepared.headers);
+  await put(next, 'functions/_shared/valkey-tls.ts', 'adapter drift');
+  assert.throws(() => validateRelease(root, manifest, { ...pins, candidate: packageDigest(next) }));
+  await cp(join(previous, 'functions/_shared/valkey-tls.ts'), join(next, 'functions/_shared/valkey-tls.ts'));
+  await put(previous, 'worker.mjs', 'drift');
+  assert.throws(() => validateRelease(root, manifest, pins));
 });
 
 test('challenge accepts one parent request and returns only the matching proof to that origin', async () => {

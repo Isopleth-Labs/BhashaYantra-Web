@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEnv } from 'vite';
+import { validateRelease } from './v2-release.mjs';
 import { assertBuildCloudConfig } from '../experiences/workstation/build-cloud-config.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -25,6 +26,18 @@ async function preflight() {
   if (!config) {
     console.log(JSON.stringify({ configured: false, checks: [], status: 'missing-public-backend-configuration' }, null, 2));
     process.exitCode = 1;
+    return;
+  }
+  const phase = process.argv.find(value => value.startsWith('--release='));
+  if (phase || process.argv.includes('--release')) {
+    if (!phase || online || process.argv.filter(value => value.startsWith('--release')).length !== 1) throw new Error('Invalid mode');
+    const mode = phase.slice('--release='.length);
+    const result = validateRelease(process.env.BHASHAYANTRA_V2_PACKAGE_ROOT,
+      JSON.parse(process.env.BHASHAYANTRA_V2_AUTH_MANIFEST), {
+        candidate: process.env.BHASHAYANTRA_V2_CANDIDATE_SHA256,
+        rollback: process.env.BHASHAYANTRA_V2_ROLLBACK_SHA256,
+      }, mode === 'prepared' ? undefined : mode);
+    console.log(JSON.stringify(result));
     return;
   }
   const checks = [];
@@ -66,7 +79,7 @@ async function preflight() {
   }
   const passed = checks.every(check => check.passed);
   console.log(JSON.stringify({ configured: true, clientKeyKind: 'publishable', online,
-    checks, status: passed ? 'configuration-checks-passed' : 'connection-checks-failed',
+    checks, activation: 'HOLD', status: passed ? 'configuration-checks-passed' : 'connection-checks-failed',
     limitation: 'Connection and CORS checks only. No account login, OTP, device registration, entitlement, database, translation or payment operation is performed.' }, null, 2));
   if (!passed) process.exitCode = 1;
 }

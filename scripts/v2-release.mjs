@@ -1,0 +1,107 @@
+import { createHash } from 'node:crypto';
+import { lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { prepareV2Headers } from './v2-turnstile-csp.mjs';
+
+function requireMatch(condition) {
+  if (!condition) throw new Error('Incomplete or mismatched V2 release evidence');
+}
+
+function inventory(root, prefix = '', files = []) {
+  requireMatch(lstatSync(root).isDirectory());
+  for (const name of readdirSync(root).sort()) {
+    const path = join(root, name);
+    const stat = lstatSync(path);
+    if (stat.isDirectory()) inventory(path, prefix + name + '/', files);
+    else {
+      requireMatch(stat.isFile() && !name.includes('\\'));
+      files.push([prefix + name, createHash('sha256').update(readFileSync(path)).digest('hex')]);
+    }
+  }
+  return files;
+}
+
+export function packageDigest(root) {
+  return createHash('sha256').update(JSON.stringify(inventory(root))).digest('hex');
+}
+
+// Preserve the private adapter byte-for-byte. Never swap it for the public
+// HTTP transport or bypass the existing ownership and restart checks.
+export function bindV2Verifier(adapter) {
+  requireMatch(adapter.includes('import { betaSecurityCommand } from "./beta-security-store.ts";')
+    && !adapter.includes('verifierCommand'));
+  return adapter + '\nexport { betaSecurityCommand as verifierCommand };\n';
+}
+
+export function bindV2Handler(original) {
+  const anchor = '    if (!isBetaOtpRecipient(email))';
+  const body = 'as Partial<OtpChallengeMetadata>;';
+  const source = readFileSync(new URL('../backend/supabase/functions/request-email-otp/index.ts', import.meta.url), 'utf8')
+    .replaceAll('\r\n', '\n');
+  const gate = source.slice(source.indexOf('    const verification ='), source.indexOf('    const challenge ='));
+  requireMatch(original.split(anchor).length === 2 && original.split(body).length === 2 && !original.includes('checkOtpCaptcha')
+    && original.indexOf(anchor) < original.indexOf('await createOtpChallenge(')
+    && gate.includes('await checkOtpCaptcha(') && gate.includes('verification !== "verified"'));
+  const eol = original.includes('\r\n') ? '\r\n' : '\n';
+  return 'import { checkOtpCaptcha } from "../_shared/turnstile.ts";' + eol
+    + original.replace(body, 'as Partial<OtpChallengeMetadata> & { captchaToken?: unknown };')
+      .replace(anchor, () => gate.replaceAll('\n', eol) + anchor);
+}
+
+// Inputs are independently approved raw packages and sanitized settings
+// exports. A self-generated manifest or a successful OPTIONS is not evidence.
+export function validateRelease(root, manifest, pins, observed) {
+  const { target, origin, captchaOrigin, supabaseOrigin, authSiteKey, otpSiteKey } = manifest;
+  const hostname = new URL(captchaOrigin).hostname;
+  const candidate = join(root, 'candidate');
+  const rollback = join(root, 'rollback');
+  const read = (dir, name) => readFileSync(join(dir, name), 'utf8');
+  const parse = (dir, name) => JSON.parse(read(dir, name));
+  requireMatch(target === 'v2' && origin !== supabaseOrigin && pins.candidate !== pins.rollback);
+  for (const [role, dir] of [['candidate', candidate], ['rollback', rollback]]) {
+    requireMatch(packageDigest(dir) === pins[role]);
+    const enabled = role === 'candidate';
+    const widget = siteKey => ({ siteKey, mode: 'managed', domains: [enabled ? hostname : new URL(origin).hostname] });
+    const expected = {
+      target, origin, supabaseOrigin, authWidget: widget(authSiteKey), otpWidget: widget(otpSiteKey),
+      nativeCaptcha: enabled ? 'turnstile' : null, otpExpectedHostname: enabled ? hostname : null,
+      nativeWidgetKey: enabled ? authSiteKey : null, otpWidgetKey: enabled ? otpSiteKey : null,
+    };
+    requireMatch(isDeepStrictEqual(parse(dir, 'settings.json'), expected));
+    for (const name of ['app/index.html', 'worker.mjs', 'functions/request-email-otp/index.ts',
+      'functions/_shared/rate-limit.ts', 'functions/_shared/otp-cache.ts', 'functions/_shared/security.ts']) {
+      requireMatch(read(dir, name).trim().length > 0);
+    }
+    const entry = read(dir, 'app/index.html').match(/src="\/workstation\/(assets\/[\w.-]+\.js)"/)?.[1];
+    requireMatch(entry && read(dir, 'app/' + entry).trim().length > 0);
+  }
+  const prepared = prepareV2Headers(parse(rollback, 'policies.json'), read(rollback, '_headers'), manifest);
+  requireMatch(isDeepStrictEqual(parse(candidate, 'policies.json'), prepared.policies)
+    && read(candidate, '_headers') === prepared.headers);
+  const frame = join(candidate, 'captcha');
+  requireMatch(isDeepStrictEqual(readdirSync(frame).sort(), Object.keys(prepared.captcha).sort()));
+  for (const [name, value] of Object.entries(prepared.captcha)) requireMatch(read(frame, name) === value);
+  const verifier = readFileSync(new URL('../backend/supabase/functions/_shared/turnstile.ts', import.meta.url), 'utf8');
+  requireMatch(read(candidate, 'functions/_shared/turnstile.ts').replaceAll('\r\n', '\n') === verifier.replaceAll('\r\n', '\n'));
+  const adapter = 'functions/_shared/rate-limit.ts';
+  const handler = 'functions/request-email-otp/index.ts';
+  requireMatch(read(candidate, handler) === bindV2Handler(read(rollback, handler)));
+  requireMatch(read(candidate, adapter) === bindV2Verifier(read(rollback, adapter)));
+  for (const helper of ['otp-cache', 'security', 'beta-security-store', 'valkey-tls', 'resend-beta-transport', 'brevo-transport']) {
+    const file = 'functions/_shared/' + helper + '.ts';
+    requireMatch(read(rollback, file).trim() && read(candidate, file) === read(rollback, file));
+  }
+  const bindings = [origin, captchaOrigin, supabaseOrigin, manifest.publishableKey];
+  for (const [name] of inventory(join(candidate, 'app'))) {
+    if (!name.endsWith('.js')) continue;
+    const code = read(join(candidate, 'app'), name);
+    requireMatch(!code.includes('https://challenges.cloudflare.com/turnstile/'));
+    for (const [i, value] of bindings.entries()) if (value && code.includes(value)) bindings[i] = null;
+  }
+  requireMatch(bindings.every(value => value === null));
+  if (observed !== undefined) {
+    requireMatch(['candidate', 'rollback'].includes(observed) && packageDigest(join(root, 'observed')) === pins[observed]);
+  }
+  return { status: 'offline-package-match', compared: observed ?? 'prepared', activation: 'HOLD' };
+}
