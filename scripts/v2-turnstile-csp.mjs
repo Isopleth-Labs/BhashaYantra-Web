@@ -27,20 +27,20 @@ function captchaAssets({ target, origin, captchaOrigin, supabaseOrigin, authSite
 }
 
 function withTurnstile(policy, captchaOrigin) {
-  if (policy.includes('challenges.cloudflare.com') || /(?:^|;)\s*script-src-elem\s/i.test(policy)) {
+  const segments = policy.split(';');
+  const name = part => part.trim().split(/\s+/, 1)[0].toLowerCase();
+  // Check the full effective source lists, including case-insensitive
+  // duplicates and the directive that would override script-src for elements.
+  if (segments.some(part => name(part) === 'script-src-elem')) {
     throw new Error('Unexpected V2 Workstation CSP');
   }
   for (const directive of ['script-src', 'frame-src']) {
-    const segments = policy.split(';');
-    const matches = segments.filter(part => part.trim().split(/\s+/)[0] === directive);
+    const matches = segments.filter(part => name(part) === directive);
     if (matches.length !== 1 || matches[0].trim() !== directive + " 'self'") {
       throw new Error('Unexpected V2 Workstation CSP: ' + directive);
     }
-    if (directive === 'frame-src') {
-      policy = segments.map(part => part === matches[0] ? part + ' ' + captchaOrigin : part).join(';');
-    }
   }
-  return policy;
+  return segments.map(part => name(part) === 'frame-src' ? part + ' ' + captchaOrigin : part).join(';');
 }
 
 export function prepareV2Headers(policies, headers, manifest) {

@@ -21,6 +21,19 @@ test('V2 Workstation grants only frame access to an isolated static CAPTCHA orig
   assert.equal(result.headers, headers.replaceAll(policy, result.policies['/workstation/']));
   assert.throws(() => prepareV2Headers(policies, '', manifest));
   assert.throws(() => prepareV2Headers(result.policies, result.headers, manifest));
+  for (const extra of [
+    "ScRiPt-SrC 'unsafe-inline'", "FRAME-SRC *", 'script-src-elem https://challenges.cloudflare.com',
+    "SCRIPT-SRC-ELEM 'self'", 'script-src-elem',
+  ]) {
+    const changed = policy + '; ' + extra;
+    assert.throws(() => prepareV2Headers({ '/workstation/': changed }, headers.replaceAll(policy, changed), manifest),
+      /Unexpected V2 Workstation CSP/);
+  }
+  for (const directive of ['script-src', 'frame-src']) {
+    const changed = policy.replace(directive + " 'self'", directive + " 'self' https://challenges.cloudflare.com");
+    assert.throws(() => prepareV2Headers({ '/workstation/': changed }, headers.replaceAll(policy, changed), manifest),
+      /Unexpected V2 Workstation CSP/);
+  }
   for (const captchaOrigin of [manifest.origin, manifest.supabaseOrigin, '*', 'http://captcha.test', 'https://captcha.test/path']) {
     assert.throws(() => prepareV2Headers(policies, headers, { ...manifest, captchaOrigin }));
   }
