@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { requestChallenge, type ChallengeIntent } from "@/features/auth/turnstile";
 
-import { captureSessionRevision, consumeLocalSdkLogout, publishVerifiedSession, SessionPersistenceError, signOutCapturedSession, clearWorkstationSessionStorage, createOtpAuthClient, isStoredSession, isSupabaseConfigured, subscribeWorkstationLogout, supabase } from "@/data/supabase/client";
+import { captureOtpBaseline, captureSessionRevision, consumeLocalSdkLogout, publishVerifiedSession, SessionPersistenceError, signOutCapturedSession, clearWorkstationSessionStorage, createOtpAuthClient, isStoredSession, isSupabaseConfigured, subscribeWorkstationLogout, supabase, verifyStoredClaims } from "@/data/supabase/client";
 import { setAccountStorageScope } from "@/data/browser-storage";
 import {
   hasProductAccess,
@@ -277,7 +277,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     }
     const promise = (async () => {
     const { data, error } = verified ? { data: null, error: null } :
-      await supabase.auth.getClaims(session.access_token).catch(() => ({
+      await verifyStoredClaims(session.access_token).catch(() => ({
         data: null, error: { message: "The secure session could not be verified. Sign in again." },
       }));
     if (generation !== hydrationGeneration.current) return null;
@@ -645,7 +645,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     let publicationStarted = false;
     let otpClient: ReturnType<typeof createOtpAuthClient> = null;
     const browserClient = supabase;
-    const unchanged = captureSessionRevision();
+    const sameGrant = captureOtpBaseline();
     const staleResult = async () => {
       // An isolated exchange cannot replace browser credentials or emit main
       // client events. Only a started publication needs main-session quarantine.
@@ -679,6 +679,13 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       if (action !== actionGeneration.current) return false;
       if (browserBeforeError) return await rejectSession("The secure session could not be checked. Sign in again.");
       const browserSessionBefore = browserBefore.session;
+      const unchanged = captureSessionRevision();
+      const sessionChangedMessage = "The session changed while verification was finishing. Sign in again to continue safely.";
+      const baselineMatches = await sameGrant();
+      if (action !== actionGeneration.current) return false;
+      if (!baselineMatches || !unchanged() || (browserSessionBefore && !isStoredSession(browserSessionBefore))) {
+        return await rejectSession(sessionChangedMessage);
+      }
       const browserSessionUnchanged = async () => {
         const current = await browserClient.auth.getSession().catch(() => null);
         if (!current || current.error) return false;
@@ -724,7 +731,6 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
         return await rejectSession(`This email belongs to a ${sessionClaims.role} account. Use the ${sessionClaims.role} login.`);
       }
       const verifiedOtpSession = data.session;
-      const sessionChangedMessage = "The session changed while verification was finishing. Sign in again to continue safely.";
       const sessionMatchesBeforeSave = await browserSessionUnchanged();
       if (action !== actionGeneration.current) return await staleResult();
       if (!sessionMatchesBeforeSave || !unchanged()) return await rejectSession(sessionChangedMessage);

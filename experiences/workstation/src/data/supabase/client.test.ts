@@ -148,6 +148,43 @@ describe("session changes with the installed Supabase SDK", () => {
     mocks.createClient.mockImplementation((...args: unknown[]) => ({ auth: {}, options: args[2] }));
   });
 
+  it.each(["revoked", "replacement", "denied"] as const)("guards unlocked SDK claims cleanup (%s)", async outcome => {
+    vi.stubGlobal("navigator", { locks: { request: (_name: string, work: () => void) => Promise.resolve().then(work) } });
+    const original = session(user, 3600, "original");
+    const successor = session(user, 3600, "successor");
+    const { authSessionStorage } = await import("./auth-session-storage");
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      expect(url).toMatch(/\/auth\/v1\/user$/);
+      if (outcome === "replacement") authSessionStorage.setItem(key, JSON.stringify(successor), true);
+      return Response.json({ error_code: outcome === "denied" ? "forbidden" : "session_not_found" }, { status: 403 });
+    }));
+    const client = await import("./client");
+    await client.supabase!.auth.getSession();
+    authSessionStorage.setItem(key, JSON.stringify(original), true);
+    const result = await client.verifyStoredClaims(original.access_token);
+    expect(result.error).toBeTruthy();
+    expect(fetch).toHaveBeenCalledOnce();
+    if (outcome === "revoked") expect(authSessionStorage.getItem(key)).toBeNull();
+    else expect(client.isStoredSession(outcome === "replacement" ? successor : original)).toBe(true);
+  });
+
+  it("accepts a baseline SDK rotation but fences a new login by the same user", async () => {
+    vi.stubGlobal("navigator", { locks: { request: (_name: string, work: () => void) => Promise.resolve().then(work) } });
+    const rotated = session(user, 3600, "refreshed");
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(rotated)));
+    const client = await import("./client");
+    const { authSessionStorage } = await import("./auth-session-storage");
+    await client.supabase!.auth.getSession();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    authSessionStorage.setItem(key, JSON.stringify(session(user, 5, "near-expiry")), true);
+    const current = client.captureOtpBaseline();
+    const baseline = await client.supabase!.auth.getSession();
+    expect(baseline.data.session?.access_token).toBe(rotated.access_token);
+    expect(await current()).toBe(true);
+    authSessionStorage.setItem(key, JSON.stringify(session(user, 3600, "successor")), true);
+    expect(await current()).toBe(false);
+  });
+
   it.each([true, false])("publishes a verified session only to the selected store (remember=%s)", async remember => {
     vi.stubGlobal("navigator", {});
     vi.stubGlobal("fetch", vi.fn(async () => Response.json(user)));

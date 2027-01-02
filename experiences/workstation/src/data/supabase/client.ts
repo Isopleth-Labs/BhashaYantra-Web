@@ -1,4 +1,4 @@
-import { AuthRefreshDiscardedError, AuthRetryableFetchError, createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
+import { AuthRefreshDiscardedError, AuthRetryableFetchError, createClient, isAuthSessionMissingError, type Session, type SupabaseClient } from "@supabase/supabase-js";
 
 import { authKey, authSessionStorage, setRememberSessionPreference } from "@/data/supabase/auth-session-storage";
 import { getRawBrowserStorage, isStorageWritePending } from "@/data/browser-storage";
@@ -166,6 +166,39 @@ async function grantId(stored: string | null) {
 async function matchGrant(snapshot: string | null) {
   const id = await grantId(snapshot);
   return (stored: string | null) => stored === snapshot || (id !== null && readStoredGrantId(stored) === id);
+}
+
+// getSession can refresh a near-expiry grant while establishing the OTP
+// baseline. Only a rotation in the same slot can carry its identity through.
+export function captureOtpBaseline() {
+  const key = workstationStorageKey;
+  const unchanged = captureSessionRevision();
+  if (!key) return unchanged;
+  const temporary = isTabOnly(key);
+  const snapshot = authSessionStorage.getItem(key);
+  if (!snapshot) return unchanged;
+  return async () => {
+    if (unchanged()) return true;
+    const matches = await matchGrant(snapshot);
+    return temporary === isTabOnly(key) && matches(authSessionStorage.getItem(key));
+  };
+}
+
+// getClaims(jwt) can initiate unlocked SDK cleanup on session_not_found.
+// Keep that side effect private and clear only the exact rejected revision.
+export async function verifyStoredClaims(token: string) {
+  const current = captureSessionRevision();
+  const verifier = createOtpAuthClient();
+  if (!verifier) throw new Error("Session verification unavailable");
+  try {
+    const result = await verifier.auth.getClaims(token);
+    if (result.error && isAuthSessionMissingError(result.error) && current() && isStoredSession({ access_token: token })) {
+      await clearWorkstationSessionStorage(current);
+    }
+    return result;
+  } finally {
+    await verifier.auth.dispose();
+  }
 }
 
 // Keep the SDK's retryable error classification so it cannot clear the old grant.

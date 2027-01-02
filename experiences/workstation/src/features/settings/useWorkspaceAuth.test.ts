@@ -3,6 +3,7 @@ import type { WorkspaceAuthController } from "./useWorkspaceAuth";
 
 const mocks = vi.hoisted(() => ({
   challenge: vi.fn(),
+  sameGrant: vi.fn(() => true),
   states: [] as unknown[],
   stateCursor: 0,
   refs: [] as { current: unknown }[],
@@ -62,6 +63,8 @@ vi.mock("react", () => ({
 vi.mock("react/jsx-runtime", () => ({ jsx: (_type: unknown, props: unknown) => ({ props }) }));
 vi.mock("@/data/supabase/client", () => ({
   isSupabaseConfigured: true,
+  verifyStoredClaims: mocks.getClaims,
+  captureOtpBaseline: () => mocks.sameGrant,
   SessionPersistenceError: class extends Error {},
   subscribeWorkstationLogout: (listener: NonNullable<typeof mocks.peerLogout>) => {
     mocks.peerLogout = listener;
@@ -777,6 +780,21 @@ describe("browser authentication lifecycle", () => {
     expect(mocks.globalUpdateUser).not.toHaveBeenCalled();
     expect(mocks.otpSignOut).toHaveBeenCalledWith({ scope: "local" });
     expect(mocks.scope).toBe("guest");
+  });
+
+  it.each([true, false])("consumes a code after a baseline rotation only for the same grant (%s)", async same => {
+    const auth = await startChallenge("sign-in");
+    mocks.currentSession = session;
+    mocks.sameGrant.mockReturnValueOnce(same);
+    mocks.getSession.mockImplementationOnce(async () => {
+      mocks.currentSession = { ...session, access_token: syntheticToken("rotated") };
+      return { data: { session: mocks.currentSession } };
+    });
+    mocks.invokeFunction.mockClear();
+    if (same) mocks.invokeFunction.mockResolvedValueOnce({ data: { tokenHash: "synthetic-reference" } });
+    expect(await auth.verifyEmailOtp({ ...otpFields, login: "123456" })).toBe(same);
+    expect(mocks.invokeFunction).toHaveBeenCalledTimes(same ? 1 : 0);
+    expect(mocks.setSession).toHaveBeenCalledTimes(same ? 1 : 0);
   });
 
   it("keeps the workspace closed when final session publication fails", async () => {
