@@ -90,7 +90,10 @@ function mainFetch(input: RequestInfo | URL, init?: RequestInit) {
     const read = mainOperation.read;
     const token = typeof init?.body === "string" && JSON.parse(init.body)?.refresh_token;
     if (!read?.stored || !token || JSON.parse(read.stored)?.refresh_token !== token || !read.current()) {
-      throw new AuthRetryableFetchError("Refresh superseded by a session change", 409);
+      // The SDK retries thrown fetch errors. Return a terminal response and
+      // fence its non-retryable error cleanup away from the replacement.
+      mainOperation.current = () => false;
+      return Promise.resolve(Response.json({ message: "Refresh superseded by a session change" }, { status: 409 }));
     }
     mainOperation.current = read.current;
   }

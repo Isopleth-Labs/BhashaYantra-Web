@@ -215,6 +215,46 @@ describe("session changes with the installed Supabase SDK", () => {
     expect(JSON.parse(authSessionStorage.getItem(key)!).access_token).toBe(refreshedSuccessor.access_token);
   });
 
+  it("releases a queued session read on the first retry after replacement during backoff", async () => {
+    vi.stubGlobal("navigator", { locks: { request: async (_name: string, write: () => void) => write() } });
+    const successor = session({ ...user, id: "successor" }, 3600, "successor");
+    const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith("/user")) return Response.json(successor.user);
+      if (url.endsWith("/token?grant_type=refresh_token")) return new Response(null, { status: 503 });
+      throw new Error("Unexpected auth request");
+    });
+    vi.stubGlobal("fetch", fetch);
+    const { supabase, captureSessionRevision, publishVerifiedSession } = await import("./client");
+    const { authSessionStorage } = await import("./auth-session-storage");
+    await supabase!.auth.getSession();
+    authSessionStorage.setItem(key, JSON.stringify(session(user, -60, "original")));
+    vi.useFakeTimers();
+    try {
+      const refreshResult = vi.fn();
+      const readResult = vi.fn();
+      const refresh = supabase!.auth.refreshSession().then(refreshResult);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect((await publishVerifiedSession(successor, true, captureSessionRevision())).error).toBeNull();
+      const read = supabase!.auth.getSession().then(readResult);
+      await vi.advanceTimersByTimeAsync(199);
+      expect(readResult).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(refreshResult).toHaveBeenCalledWith(expect.objectContaining({
+        error: expect.objectContaining({ status: 409, message: expect.stringMatching(/superseded/i) }),
+      }));
+      expect(readResult).toHaveBeenCalledWith(expect.objectContaining({
+        data: { session: expect.objectContaining({ access_token: successor.access_token }) },
+      }));
+      await Promise.all([refresh, read]);
+      expect(fetch.mock.calls.filter(([url]) => url.includes("grant_type=refresh_token"))).toHaveLength(1);
+      expect(JSON.parse(authSessionStorage.getItem(key)!).access_token).toBe(successor.access_token);
+      expect(broadcasts.some(({ event }) => event === "SIGNED_OUT")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([false, true])("fences an in-flight tab-only refresh by its own slot (peer remembers: %s)", async remember => {
     vi.stubGlobal("navigator", { locks: { request: async (_name: string, write: () => void) => write() } });
     const shared = new Map<string, string>();
