@@ -319,11 +319,25 @@ describe("session changes with the installed Supabase SDK", () => {
     expect(discard).toBeTypeOf("function");
     for (let i = 0; i < 3; i++) expect((await client.supabase!.auth.refreshSession()).error).toBeNull();
     expect(sequence).toBe(3);
-    await discard();
+    const { authSessionStorage } = await import("./auth-session-storage");
+    const latest = authSessionStorage.getItem(key);
+    expect(latest).toBeTruthy();
+    const cleanup = discard();
+    // The lock callback has not run. A reload now must already see a
+    // retired grant even if the original document never resumes.
+    expect(authSessionStorage.getItem(key)).toBeNull();
+    if (remember) {
+      const slot = "bhashayantra:web:auth:" + key;
+      expect(window.localStorage.getItem(slot)).toBe(latest);
+      expect(window.localStorage.getItem(slot + ":retired")).toBe(JSON.parse(latest!).workstationGrantId);
+    }
+    await cleanup;
     expect((await client.supabase!.auth.getSession()).data.session).toBeNull();
     const replacement = await publish("password");
     expect(replacement.error).toBeNull();
-    await discard();
+    const staleCleanup = discard();
+    expect(client.isStoredSession(replacement.data.session!)).toBe(true);
+    await staleCleanup;
     expect(client.isStoredSession(replacement.data.session!)).toBe(true);
     expect(broadcasts.filter(b => b.event === "SIGNED_OUT")).toHaveLength(0);
   });

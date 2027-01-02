@@ -103,3 +103,14 @@ References include [Cloudflare Siteverify](https://developers.cloudflare.com/tur
 **Security invariant.** A subject identifies an account. Separate sign-ins for that subject have independent grants. An SDK event alone cannot confer publication or revocation rights. Verify the current generation, stored token and server claims before publishing account scope.
 
 **Regression registry.** Hold the isolated publisher's user lookup, cancel, sign in with a password and deliver SIGNED_IN before, during and after cleanup. Verify each rotation reaches claims verification. Separately hold the claims read after the OTP write, cancel and reload. Retrying cleanup against a replacement must leave it intact. See `useWorkspaceAuth.test.ts` and `client.test.ts`.
+
+## PR 50 · Interrupted cancellation
+
+- Reason — The review identified a reload while another tab holds the session lock.
+- Modules — The discard callback in `data/supabase/client.ts` and its SDK regression.
+- Dependencies — Existing slot retirement marker, stable grant ID, Web Locks and the normal storage reader.
+- Before — Cancelling after the write and reloading before lock acquisition restored the cancelled grant in both Chrome layouts.
+- After — Mark only the still-owned grant retired synchronously before queueing physical deletion. Recheck ownership under the lock before deleting anything.
+- Evidence — The installed SDK tests failed before the fix and passed afterwards in remembered and temporary storage. Holding the real lock in another tab across a reload left both mobile and desktop signed out. Three rotations of the replacement grant remained verifiable in each layout.
+- Risks — A browser refusing every durable write can still prevent persistence. Loss of a document can interrupt remote cleanup. Local retirement is not server revocation.
+- Rollback — Revert this follow-up separately and keep activation on hold. Recheck cancellation across a blocked lock before release.

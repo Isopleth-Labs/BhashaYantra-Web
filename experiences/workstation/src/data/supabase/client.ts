@@ -435,7 +435,12 @@ export async function publishVerifiedSession(session: Session, remember: boolean
           // original slot under the storage lock, even after a token rotation.
           onStored?.(async () => {
             const kind = remember ? "local" : "session";
-            const ownsGrant = () => readStoredGrantId(getRawBrowserStorage(kind).getItem(authKey(slot))) === id;
+            const store = getRawBrowserStorage(kind);
+            const ownsGrant = () => readStoredGrantId(store.getItem(authKey(slot))) === id;
+            if (!ownsGrant()) return;
+            // Reload can destroy the queued lock request. Fence reads of this
+            // grant immediately. Only the locked recheck below may erase it.
+            store.setItem(authKey(slot) + ":retired", id);
             try {
               await clearWorkstationSessionStorage(ownsGrant, kind);
             } catch (error) {
