@@ -2032,12 +2032,26 @@ test('malformed central limiter decisions never grant OTP sends or service-role 
   for (const name of ['request-email-otp', 'register-device']) {
     await t.test(name, async () => {
       for (const result of malformed) {
-        const normal = accountNetwork();
-        const app = runtime({ network: call => call.url === cacheUrl ? json({ result }) : normal(call) });
+        const otp = name === 'request-email-otp';
+        const normal = otp ? otpNetwork().network : accountNetwork();
+        let targets = 0;
+        const record = call => {
+          if (call.url === cacheUrl) {
+            const command = JSON.parse(call.body);
+            if (command[0] === 'EVAL' && command[2] === 1) {
+              targets++;
+              return json({ result });
+            }
+          }
+          return normal(call);
+        };
+        const app = runtime({ network: record });
         const response = await app.invoke(name, name === 'request-email-otp' ? otpRequest : { deviceHash }, { authorization: `Bearer ${token()}` });
+        assert.equal(targets, 1);
         assert.equal(response.status, 503);
         assert.deepEqual(await response.json(), { error: 'Service temporarily unavailable' });
-        assert.equal(app.calls.some(call => call.url === siteverify || /api\.brevo|\/rpc\//.test(call.url)), false);
+        assert.equal(app.calls.filter(call => call.url === siteverify).length, otp ? 1 : 0);
+        assert.equal(app.calls.some(call => /api\.brevo|\/rpc\//.test(call.url)), false);
         assert.equal(app.sdkCalls.length, 0);
       }
     });

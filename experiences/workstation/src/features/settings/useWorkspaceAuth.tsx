@@ -97,6 +97,9 @@ function authMessageTone(message: string, configured: boolean): AuthMessageTone 
   if (
     normalized.startsWith("enter ")
     || normalized.startsWith("security check ")
+    || normalized === "complete a fresh security check and try again."
+    || normalized.startsWith("your session changed.")
+    || normalized.startsWith("the session changed while verification")
     || normalized.includes("incorrect")
     || normalized.includes("invalid")
     || normalized.includes("expired")
@@ -648,13 +651,14 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     let sessionFromOtp: Session | null = null;
     let sessionAccepted = false;
     let publicationStarted = false;
+    let credentialsStored = false;
     let otpClient: ReturnType<typeof createOtpAuthClient> = null;
     const browserClient = supabase;
     const sameGrant = captureOtpBaseline();
     const staleResult = async () => {
-      // An isolated exchange cannot replace browser credentials or emit main
-      // client events. Only a started publication needs main-session quarantine.
-      if (publicationStarted) await quarantineStaleOtpSession(sessionFromOtp);
+      // The SDK can still be awaiting its user lookup when a newer login
+      // takes over. Only an actual credential write can displace that login.
+      if (credentialsStored) await quarantineStaleOtpSession(sessionFromOtp);
       return false;
     };
     const rejectSession = async (failureMessage: string, cause?: unknown) => {
@@ -776,7 +780,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       publicationStarted = true;
       sessionFromOtp = readySession;
       const { data: published, error: publicationError } = await publishVerifiedSession(readySession,
-        rememberSession, () => action === actionGeneration.current && unchanged());
+        rememberSession, () => action === actionGeneration.current && unchanged(), () => { credentialsStored = true; });
       if (action !== actionGeneration.current) return await staleResult();
       if (publicationError || !published.session || published.session.user.id !== readyClaims.sub) {
         return await rejectSession("Secure session could not be created. Request a fresh code and try again.", publicationError);
@@ -804,7 +808,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       if (sessionMutationStarted) {
         if (!sessionAccepted && publicationStarted && sessionFromOtp) {
           rejectedOtpTokens.current.add(sessionFromOtp.access_token);
-          rejectedOtpUsers.current.add(sessionFromOtp.user.id);
+          if (credentialsStored) rejectedOtpUsers.current.add(sessionFromOtp.user.id);
         }
         if (!sessionAccepted && sessionFromOtp && otpClient) {
           try { await otpClient.auth.signOut({ scope: "local" }); }

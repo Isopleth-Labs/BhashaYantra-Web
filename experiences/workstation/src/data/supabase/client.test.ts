@@ -90,10 +90,12 @@ describe("browser public Supabase configuration", () => {
             signOut: () => storage.removeItem(key),
           } };
         });
+        const stored = vi.fn();
         const pending = operation === "logout" ? client.signOutCapturedSession(current)
-          : client.publishVerifiedSession(next as Parameters<typeof client.publishVerifiedSession>[0], false, current);
+          : client.publishVerifiedSession(next as Parameters<typeof client.publishVerifiedSession>[0], false, current, stored);
         if (operation === "logout") await expect(pending).resolves.toBeUndefined();
         else await expect(pending).rejects.toThrow("Session changed");
+        expect(stored).not.toHaveBeenCalled();
         expect(authSessionStorage.getItem(key)).toBe(successor);
       }
       expect(request).toHaveBeenCalledTimes(2);
@@ -238,8 +240,10 @@ describe("session changes with the installed Supabase SDK", () => {
     const discarded = supabase!.auth.refreshSession();
     const outcome = discarded.catch((error: unknown) => ({ error, data: { session: null } }));
     await vi.waitFor(() => expect(respondToRefresh).toBeTypeOf("function"));
-    const publication = publishVerifiedSession(successor, true, captureSessionRevision());
+    const stored = vi.fn();
+    const publication = publishVerifiedSession(successor, true, captureSessionRevision(), stored);
     await vi.waitFor(() => expect(pendingWrites).toHaveLength(1));
+    expect(stored).not.toHaveBeenCalled();
     respondToRefresh(succeeds ? Response.json(rotated)
       : Response.json({ code: "refresh_token_not_found", msg: "Fixture expired" }, { status: 400 }));
     await vi.waitFor(() => expect(pendingWrites).toHaveLength(2));
@@ -247,6 +251,7 @@ describe("session changes with the installed Supabase SDK", () => {
     const queuedRefresh = supabase!.auth.refreshSession();
     pendingWrites.shift()!();
     expect((await publication).error).toBeNull();
+    expect(stored).toHaveBeenCalledOnce();
     pendingWrites.shift()!();
     expect((await concurrent).data.session?.user.id).toBe(successor.user.id);
     expect(JSON.parse(authSessionStorage.getItem(key)!)).toMatchObject({ user: successor.user });
