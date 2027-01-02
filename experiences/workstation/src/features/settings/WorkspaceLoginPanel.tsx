@@ -52,6 +52,13 @@ export function WorkspaceLoginPanel({ auth, selectedRole, onSelectedRoleChange, 
       setMode("verify");
       setOtp("");
       setResendCooldown(auth.pendingEmailVerification.codeJustSent ? 60 : 0);
+    } else if (mode === "verify" && previousVerification) {
+      setMode("sign-in");
+      setLogin(previousVerification.email);
+      if (previousVerification.intent !== "sign-in") setSignInMethod("password");
+      setPassword("");
+      setOtp("");
+      setShowPassword(false);
     }
   }
 

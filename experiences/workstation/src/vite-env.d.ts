@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 declare const __APP_VERSION__: string;
+declare const __TURNSTILE_ORIGINS__: { app: string; captcha: string } | null;
 
 interface ImportMetaEnv {
   readonly VITE_SUPABASE_URL?: string;

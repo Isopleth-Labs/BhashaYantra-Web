@@ -8,6 +8,7 @@ export const backendSourcePaths = Object.freeze([
   'supabase/functions/_shared/payment.ts',
   'supabase/functions/_shared/rate-limit.ts',
   'supabase/functions/_shared/security.ts',
+  'supabase/functions/_shared/turnstile.ts',
   'supabase/functions/account-me/index.ts',
   'supabase/functions/create-payment-link/index.ts',
   'supabase/functions/email-health/index.ts',
@@ -54,6 +55,7 @@ export const backendSourcePaths = Object.freeze([
 export const webSourcePaths = Object.freeze([
   'supabase/functions/_shared/authorization.ts',
   'supabase/functions/_shared/brevo-transport.ts',
+  'supabase/functions/_shared/turnstile.ts',
   'supabase/functions/email-health/index.ts',
   'supabase/migrations/20261107193000_fresh_entitlement_and_device_revocation.sql',
   'supabase/migrations/20261113090000_email_provider_health.sql',

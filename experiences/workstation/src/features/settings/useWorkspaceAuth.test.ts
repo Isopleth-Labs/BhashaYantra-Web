@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceAuthController } from "./useWorkspaceAuth";
 
 const mocks = vi.hoisted(() => ({
+  challenge: vi.fn(),
+  sameGrant: vi.fn(() => true),
   states: [] as unknown[],
   stateCursor: 0,
   refs: [] as { current: unknown }[],
@@ -9,6 +11,9 @@ const mocks = vi.hoisted(() => ({
   effects: [] as (() => void | (() => void))[],
   cleanup: [] as (() => void)[],
   listener: null as null | ((event: string, session: unknown) => void),
+  peerLogout: null as null | ((current: () => boolean, hasTabSession?: boolean) => void),
+  isStoredSession: vi.fn(() => true),
+  consumeLocalSdkLogout: vi.fn<() => (() => boolean) | undefined>(),
   currentSession: null as null | { access_token: string; user: { id: string } },
   otpCurrentSession: null as null | { access_token: string; refresh_token: string; user: { id: string } },
   scope: "guest" as string,
@@ -26,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   setSession: vi.fn(),
   invokeFunction: vi.fn(),
   signOut: vi.fn(),
+  cleanupAllowed: vi.fn(),
   clearWorkstationSessionStorage: vi.fn(),
   setRememberSessionPreference: vi.fn(),
   setAccountStorageScope: vi.fn((userId: string | null) => { mocks.scope = userId ?? "guest"; }),
@@ -33,6 +39,7 @@ const mocks = vi.hoisted(() => ({
 
 // This harness exercises the real controller without a DOM, storage, network,
 // cloud configuration, or a second authentication implementation.
+vi.mock("@/features/auth/turnstile", () => ({ requestChallenge: mocks.challenge }));
 vi.mock("react", () => ({
   createContext: () => ({ Provider: {} }),
   createElement: (_type: unknown, props: unknown) => ({ props }),
@@ -56,14 +63,45 @@ vi.mock("react", () => ({
 vi.mock("react/jsx-runtime", () => ({ jsx: (_type: unknown, props: unknown) => ({ props }) }));
 vi.mock("@/data/supabase/client", () => ({
   isSupabaseConfigured: true,
+  verifyStoredClaims: mocks.getClaims,
+  captureOtpBaseline: () => mocks.sameGrant,
+  SessionPersistenceError: class extends Error {},
+  subscribeWorkstationLogout: (listener: NonNullable<typeof mocks.peerLogout>) => {
+    mocks.peerLogout = listener;
+    return () => { mocks.peerLogout = null; };
+  },
+  isStoredSession: mocks.isStoredSession,
+  consumeLocalSdkLogout: mocks.consumeLocalSdkLogout,
   clearWorkstationSessionStorage: mocks.clearWorkstationSessionStorage,
-  createOtpAuthClient: () => ({ auth: { verifyOtp: mocks.otpVerifyOtp, updateUser: mocks.otpUpdateUser, getClaims: mocks.otpGetClaims, getSession: mocks.otpGetSession, signOut: mocks.otpSignOut, dispose: mocks.otpDispose } }),
+  signOutCapturedSession: async (current: () => boolean) => {
+    const result = await mocks.signOut({ scope: "local" });
+    mocks.cleanupAllowed(current());
+    return result;
+  },
+  captureSessionRevision: () => {
+    const original = mocks.currentSession;
+    return () => original === mocks.currentSession;
+  },
+  publishVerifiedSession: (next: typeof session, remember: boolean, current: () => boolean) => {
+    if (!current()) throw new Error("Session changed");
+    mocks.setRememberSessionPreference(remember);
+    return mocks.setSession({ access_token: next.access_token, refresh_token: next.refresh_token });
+  },
+  createOtpAuthClient: () => {
+    let password = false;
+    return { auth: {
+      signInWithPassword: (...args: unknown[]) => { password = true; return mocks.signInWithPassword(...args); },
+      verifyOtp: mocks.otpVerifyOtp, updateUser: mocks.otpUpdateUser,
+      getClaims: (...args: unknown[]) => (password ? mocks.getClaims : mocks.otpGetClaims)(...args),
+      getSession: mocks.otpGetSession, signOut: mocks.otpSignOut, dispose: mocks.otpDispose,
+    } };
+  },
   supabase: {
     functions: { invoke: mocks.invokeFunction },
     auth: {
       getSession: mocks.getSession,
       getClaims: mocks.getClaims,
-      signInWithPassword: mocks.signInWithPassword,
+      signInWithPassword: () => { throw new Error("Unexpected persistent grant"); },
       verifyOtp: mocks.globalVerifyOtp,
       updateUser: mocks.globalUpdateUser,
       setSession: mocks.setSession,
@@ -140,8 +178,10 @@ describe("browser authentication lifecycle", () => {
   beforeEach(() => {
     vi.resetModules();
     vi.clearAllMocks();
+    mocks.challenge.mockReset().mockResolvedValue("synthetic-proof");
     vi.useFakeTimers();
     vi.stubGlobal("window", { setTimeout: globalThis.setTimeout });
+    vi.stubGlobal("navigator", { locks: { request: vi.fn() } });
     mocks.states.length = 0;
     mocks.stateCursor = 0;
     mocks.refs.length = 0;
@@ -149,6 +189,8 @@ describe("browser authentication lifecycle", () => {
     mocks.effects.length = 0;
     mocks.cleanup.length = 0;
     mocks.listener = null;
+    mocks.peerLogout = null;
+    mocks.consumeLocalSdkLogout.mockReset().mockReturnValue(() => true);
     mocks.currentSession = null;
     mocks.otpCurrentSession = null;
     mocks.scope = "guest";
@@ -165,14 +207,13 @@ describe("browser authentication lifecycle", () => {
     });
     mocks.otpUpdateUser.mockResolvedValue({ data: {}, error: null });
     mocks.setSession.mockImplementation(async (tokens: { access_token: string; refresh_token: string }) => {
-      const published = { ...session, ...tokens };
+      const published = { ...session, ...tokens,
+        user: { id: ["synthetic-newer-session", "synthetic-second"].includes(tokens.access_token) ? "account-b" : session.user.id } };
       mocks.currentSession = published;
       mocks.listener?.("SIGNED_IN", published);
       return { data: { session: published }, error: null };
     });
     mocks.signInWithPassword.mockImplementation(async () => {
-      mocks.currentSession = session;
-      mocks.listener?.("SIGNED_IN", session);
       return { data: { session }, error: null };
     });
   });
@@ -182,6 +223,109 @@ describe("browser authentication lifecycle", () => {
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it("requires Web Locks before asking for a challenge or sending an email", async () => {
+    const auth = await mountController();
+    vi.stubGlobal("navigator", {});
+    expect(await auth.signIn(credentials)).toBe(false);
+    expect(await auth.requestPasswordReset(otpFields)).toBe(false);
+    expect(mocks.challenge).not.toHaveBeenCalled();
+    expect(mocks.invokeFunction).not.toHaveBeenCalled();
+    expect(mocks.signInWithPassword).not.toHaveBeenCalled();
+    expect((await renderController()).message).toContain("Web Locks");
+  });
+
+  it.each(["sign-in", "create", "reset"] as const)("requires Web Locks before consuming a %s code", async intent => {
+    const auth = await startChallenge(intent);
+    mocks.invokeFunction.mockClear();
+    vi.stubGlobal("navigator", { locks: {} });
+    expect(await auth.verifyEmailOtp({ ...otpFields, login: "123456" })).toBe(false);
+    expect(mocks.invokeFunction).not.toHaveBeenCalled();
+    expect(mocks.otpUpdateUser).not.toHaveBeenCalled();
+    expect((await renderController()).message).toContain("Web Locks");
+  });
+
+  it("rechecks Web Locks before a password mutation after code exchange", async () => {
+    const auth = await startChallenge("reset");
+    mocks.invokeFunction.mockImplementationOnce(async () => {
+      vi.stubGlobal("navigator", {});
+      return { data: { tokenHash: "synthetic-reference" } };
+    });
+    expect(await auth.verifyEmailOtp({ ...otpFields, login: "123456" })).toBe(false);
+    expect(mocks.otpVerifyOtp).toHaveBeenCalledOnce();
+    expect(mocks.otpUpdateUser).not.toHaveBeenCalled();
+    expect(mocks.otpSignOut).toHaveBeenCalledWith({ scope: "local" });
+    expect((await renderController()).message).toContain("Web Locks");
+  });
+
+  it.each(["password", "sign-in", "create", "reset"] as const)("explains failed remembered storage for %s", async intent => {
+    const auth = intent === "password" ? await mountController() : await startChallenge(intent);
+    const { SessionPersistenceError } = await import("@/data/supabase/client");
+    mocks.setSession.mockResolvedValueOnce({ data: { session: null }, error: new SessionPersistenceError() });
+    if (intent !== "password") mocks.invokeFunction.mockResolvedValueOnce({ data: { tokenHash: "synthetic-reference" } });
+    expect(await (intent === "password" ? auth.signIn(credentials)
+      : auth.verifyEmailOtp({ ...otpFields, login: "123456" }))).toBe(false);
+    const result = await renderController();
+    expect(result.message).toContain("turn off Remember me");
+    expect(result.message.includes("new password was saved")).toBe(intent === "create" || intent === "reset");
+    expect(result.message).not.toContain("fresh code");
+    expect(result.pendingEmailVerification).toBeNull();
+    expect(result.identity).toBeNull();
+    expect(mocks.signOut).not.toHaveBeenCalled();
+    expect(mocks.otpSignOut).toHaveBeenCalledWith({ scope: "local" });
+  });
+
+  it("reports a committed password change even when the following session request fails", async () => {
+    const auth = await startChallenge("reset");
+    mocks.invokeFunction.mockResolvedValueOnce({ data: { tokenHash: "synthetic-reference" } });
+    mocks.setSession.mockRejectedValueOnce(new Error("offline"));
+    expect(await auth.verifyEmailOtp({ ...otpFields, login: "123456" })).toBe(false);
+    expect((await renderController()).message).toContain("Sign in with the new password");
+    expect(mocks.otpUpdateUser).toHaveBeenCalledOnce();
+  });
+
+  it("passes the fresh password proof to Supabase Auth", async () => {
+    const auth = await mountController();
+    expect(await auth.signIn(credentials)).toBe(true);
+    expect(mocks.challenge).toHaveBeenCalledWith("password", expect.any(AbortSignal));
+    expect(mocks.signInWithPassword).toHaveBeenCalledWith(expect.objectContaining({
+      options: { captchaToken: "synthetic-proof" },
+    }));
+  });
+
+  it.each(["sign-in", "create", "reset"] as const)("sends a fresh %s proof on both request and resend", async intent => {
+    mocks.challenge.mockResolvedValueOnce("first-proof").mockResolvedValueOnce("second-proof");
+    const auth = await startChallenge(intent);
+    mocks.invokeFunction.mockResolvedValueOnce({ data: { challengeId: "second" }, error: null });
+    expect(await auth.requestEmailOtp(otpFields)).toBe(true);
+    expect(mocks.challenge.mock.calls.map(([action]) => action)).toEqual([intent, intent]);
+    expect(mocks.invokeFunction.mock.calls.map(([, request]) => request.body.captchaToken))
+      .toEqual(["first-proof", "second-proof"]);
+  });
+
+  it("does not contact Auth or request email if verification fails", async () => {
+    const auth = await mountController();
+    mocks.challenge.mockResolvedValue(null);
+    expect(await auth.signIn(credentials)).toBe(false);
+    expect(await auth.requestEmailOtp(otpFields)).toBe(false);
+    expect(await auth.signUp(otpFields)).toBe(false);
+    expect(await auth.requestPasswordReset(otpFields)).toBe(false);
+    expect(mocks.signInWithPassword).not.toHaveBeenCalled();
+    expect(mocks.invokeFunction).not.toHaveBeenCalled();
+    expect(mocks.states[2]).toBe(false);
+  });
+
+  it("discards a late proof after the user leaves the challenge", async () => {
+    const auth = await mountController();
+    const proof = deferred<string>();
+    mocks.challenge.mockReturnValueOnce(proof.promise);
+    const attempt = auth.requestEmailOtp(otpFields);
+    auth.clearEmailVerification();
+    expect(mocks.challenge.mock.calls[0][1].aborted).toBe(true);
+    proof.resolve("late-proof");
+    expect(await attempt).toBe(false);
+    expect(mocks.invokeFunction).not.toHaveBeenCalled();
   });
 
   it("shares verification between a sign-in result and the same-session auth event", async () => {
@@ -223,18 +367,22 @@ describe("browser authentication lifecycle", () => {
 
       expect(mocks.scope).toBe("guest");
       expect((await renderController()).identity).toBeNull();
-      expect(mocks.signOut.mock.calls).toEqual([[{ scope: "local" }]]);
+      expect(mocks.signOut).not.toHaveBeenCalled();
+      expect(mocks.otpSignOut.mock.calls).toEqual([[{ scope: "local" }]]);
+      expect(mocks.setSession).not.toHaveBeenCalled();
     },
   );
 
-  it("clears local credentials if rejected session cleanup fails without escalating scope", async () => {
+  it("disposes only the transient client when rejected password cleanup fails", async () => {
     const auth = await mountController();
     mocks.getClaims.mockRejectedValueOnce(new Error("Verification failed"));
-    mocks.signOut.mockResolvedValueOnce({ error: new Error("Offline") });
+    mocks.otpSignOut.mockResolvedValueOnce({ error: new Error("Offline") });
 
     expect(await auth.signIn(credentials)).toBe(false);
-    expect(mocks.clearWorkstationSessionStorage).toHaveBeenCalledOnce();
-    expect(mocks.signOut.mock.calls).toEqual([[{ scope: "local" }]]);
+    expect(mocks.clearWorkstationSessionStorage).not.toHaveBeenCalled();
+    expect(mocks.signOut).not.toHaveBeenCalled();
+    expect(mocks.otpDispose).toHaveBeenCalledOnce();
+    expect(mocks.otpSignOut.mock.calls).toEqual([[{ scope: "local" }]]);
     expect(mocks.scope).toBe("guest");
   });
 
@@ -258,6 +406,8 @@ describe("browser authentication lifecycle", () => {
     const auth = await mountController();
     const requesting = intent === "create" ? auth.signUp(otpFields)
       : intent === "reset" ? auth.requestPasswordReset(otpFields) : auth.requestEmailOtp(otpFields);
+    await flushMicrotasks();
+    expect(mocks.invokeFunction).toHaveBeenCalledTimes(1);
     expect(mocks.states[2]).toBe(true);
     auth.clearEmailVerification();
     const cancelledMessage = mocks.states[3];
@@ -274,6 +424,8 @@ describe("browser authentication lifecycle", () => {
     const request = deferred<{ data: { challengeId: string }; error: null }>();
     mocks.invokeFunction.mockReturnValueOnce(request.promise);
     const resending = auth.requestEmailOtp(otpFields);
+    await flushMicrotasks();
+    expect(mocks.invokeFunction).toHaveBeenCalledTimes(2);
     auth.clearEmailVerification();
     request.resolve({ data: { challengeId: "synthetic-resend" }, error: null });
 
@@ -287,6 +439,8 @@ describe("browser authentication lifecycle", () => {
     const auth = await mountController();
     mocks.invokeFunction.mockReturnValueOnce(earlier.promise);
     const previous = auth.requestEmailOtp(otpFields);
+    await flushMicrotasks();
+    expect(mocks.invokeFunction).toHaveBeenCalledTimes(1);
     mocks.invokeFunction.mockResolvedValueOnce({ data: { challengeId: "synthetic-newest" }, error: null });
     expect(await auth.requestEmailOtp({ ...otpFields, email: "newer@example.invalid" })).toBe(true);
     const newestMessage = mocks.states[3];
@@ -319,6 +473,8 @@ describe("browser authentication lifecycle", () => {
     mocks.invokeFunction.mockReturnValueOnce(request.promise);
     const auth = await mountController();
     const requesting = auth.requestEmailOtp(otpFields);
+    await flushMicrotasks();
+    expect(mocks.invokeFunction).toHaveBeenCalledTimes(1);
     for (const cleanup of mocks.cleanup.splice(0)) cleanup();
     const unmountedState = [...mocks.states];
     request.resolve({ data: { challengeId: "synthetic-unmounted" }, error: null });
@@ -544,10 +700,8 @@ describe("browser authentication lifecycle", () => {
     const verifying = auth.verifyEmailOtp({ ...otpFields, login: "123456" });
     await flushMicrotasks();
     auth.clearEmailVerification();
-    const sessionB = { access_token: syntheticToken("newer-session"), user: { id: "account-b" } };
+    const sessionB = { ...session, access_token: syntheticToken("newer-session"), user: { id: "account-b" } };
     mocks.signInWithPassword.mockImplementationOnce(async () => {
-      mocks.currentSession = sessionB;
-      mocks.listener?.("SIGNED_IN", sessionB);
       return { data: { session: sessionB }, error: null };
     });
     mocks.getClaims.mockResolvedValueOnce({ data: { claims: { ...claims, sub: "account-b" } }, error: null });
@@ -559,7 +713,7 @@ describe("browser authentication lifecycle", () => {
     expect(mocks.scope).toBe("account-b");
     expect(mocks.states[0]).toMatchObject({ userId: "account-b" });
     expect(mocks.signOut).not.toHaveBeenCalled();
-    expect(mocks.setSession).not.toHaveBeenCalled();
+    expect(mocks.setSession).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ access_token: sessionB.access_token }));
     expect(mocks.globalVerifyOtp).not.toHaveBeenCalled();
   });
 
@@ -628,6 +782,21 @@ describe("browser authentication lifecycle", () => {
     expect(mocks.scope).toBe("guest");
   });
 
+  it.each([true, false])("consumes a code after a baseline rotation only for the same grant (%s)", async same => {
+    const auth = await startChallenge("sign-in");
+    mocks.currentSession = session;
+    mocks.sameGrant.mockReturnValueOnce(same);
+    mocks.getSession.mockImplementationOnce(async () => {
+      mocks.currentSession = { ...session, access_token: syntheticToken("rotated") };
+      return { data: { session: mocks.currentSession } };
+    });
+    mocks.invokeFunction.mockClear();
+    if (same) mocks.invokeFunction.mockResolvedValueOnce({ data: { tokenHash: "synthetic-reference" } });
+    expect(await auth.verifyEmailOtp({ ...otpFields, login: "123456" })).toBe(same);
+    expect(mocks.invokeFunction).toHaveBeenCalledTimes(same ? 1 : 0);
+    expect(mocks.setSession).toHaveBeenCalledTimes(same ? 1 : 0);
+  });
+
   it("keeps the workspace closed when final session publication fails", async () => {
     const auth = await startChallenge("sign-in");
     mocks.invokeFunction.mockResolvedValueOnce({ data: { tokenHash: "synthetic-token-reference" }, error: null });
@@ -650,8 +819,6 @@ describe("browser authentication lifecycle", () => {
     auth.clearEmailVerification();
     const newer = { ...session, access_token: syntheticToken("newer-same-account") };
     mocks.signInWithPassword.mockImplementationOnce(async () => {
-      mocks.currentSession = newer;
-      mocks.listener?.("SIGNED_IN", newer);
       return { data: { session: newer }, error: null };
     });
     expect(await auth.signIn(credentials)).toBe(true);
@@ -663,9 +830,33 @@ describe("browser authentication lifecycle", () => {
 
     expect(mocks.getClaims).toHaveBeenCalledTimes(claimChecks + 1);
     expect(mocks.scope).toBe("account-a");
-    expect(mocks.setSession).not.toHaveBeenCalled();
+    expect(mocks.setSession).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ access_token: newer.access_token }));
     expect(mocks.signOut).not.toHaveBeenCalled();
   });
+
+  it.each(["getSession", "INITIAL_SESSION", "queued INITIAL_SESSION"])(
+    "ignores late null from %s while a verified private sign-in is stored", async source => {
+      const startup = deferred<{ data: { session: null } }>();
+      if (source === "getSession") mocks.getSession.mockReturnValueOnce(startup.promise);
+      const auth = await mountController();
+      if (source === "queued INITIAL_SESSION") mocks.listener?.("INITIAL_SESSION", null);
+      // Private publication does not broadcast SIGNED_IN to the main client.
+      mocks.setSession.mockImplementationOnce(async () => {
+        mocks.currentSession = session;
+        return { data: { session }, error: null };
+      });
+      expect(await auth.signIn({ ...credentials, rememberSession: false })).toBe(true);
+      if (source === "getSession") startup.resolve({ data: { session: null } });
+      if (source === "INITIAL_SESSION") mocks.listener?.("INITIAL_SESSION", null);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.isStoredSession).toHaveBeenCalledWith({ access_token: session.access_token });
+      expect((await renderController()).identity?.userId).toBe("account-a");
+      expect(mocks.scope).toBe("account-a");
+      mocks.listener?.("SIGNED_OUT", null);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.scope).toBe("guest");
+    },
+  );
 
   it("does not restore a stale startup session after a newer auth notification", async () => {
     const startup = deferred<{ data: { session: typeof session | null } }>();
@@ -680,6 +871,45 @@ describe("browser authentication lifecycle", () => {
     expect(mocks.getClaims).not.toHaveBeenCalled();
     expect(mocks.scope).toBe("guest");
     expect(mocks.states[0]).toBeNull();
+  });
+
+  it.each(["logout", "login", "rotation"])("rejects late claims before a delayed peer %s notification", async change => {
+    const verification = deferred<{ data: { claims: typeof claims }; error: null }>();
+    mocks.currentSession = session;
+    mocks.getClaims.mockReturnValueOnce(verification.promise);
+    mocks.isStoredSession.mockImplementation(() => mocks.currentSession === session);
+    try {
+      await mountController();
+      expect(mocks.getClaims).toHaveBeenCalledWith(session.access_token);
+      mocks.currentSession = change === "logout" ? null : {
+        access_token: syntheticToken(change), user: { id: change === "rotation" ? claims.sub : "account-b" },
+      };
+      verification.resolve({ data: { claims }, error: null });
+      await flushMicrotasks();
+      expect(mocks.setAccountStorageScope).not.toHaveBeenCalledWith(claims.sub);
+      expect(mocks.scope).toBe("guest");
+      const state = await renderController();
+      expect(state.identity).toBeNull();
+      expect(state.loading).toBe(false);
+      expect(state.sessionRevision).toBe(0);
+      expect(mocks.signOut).not.toHaveBeenCalled();
+      if (mocks.currentSession) {
+        const replacement = mocks.currentSession;
+        mocks.isStoredSession.mockImplementation(() => mocks.currentSession === replacement);
+        mocks.getClaims.mockResolvedValueOnce({ data: { claims: { ...claims, sub: replacement.user.id } }, error: null });
+        mocks.listener?.(change === "rotation" ? "TOKEN_REFRESHED" : "SIGNED_IN", replacement);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mocks.scope).toBe(replacement.user.id);
+      }
+    } finally { mocks.isStoredSession.mockReturnValue(true); }
+  });
+
+  it("rejects verified claims whose subject differs from the session user", async () => {
+    mocks.currentSession = session;
+    mocks.getClaims.mockResolvedValueOnce({ data: { claims: { ...claims, sub: "account-b" } }, error: null });
+    await mountController();
+    expect(mocks.scope).toBe("guest");
+    expect((await renderController()).identity).toBeNull();
   });
 
   it("cannot commit an older verification after local sign-out", async () => {
@@ -700,6 +930,151 @@ describe("browser authentication lifecycle", () => {
     expect(mocks.setAccountStorageScope).not.toHaveBeenCalledWith("account-a");
   });
 
+  it.each(["SIGNED_OUT", "SIGNED_IN", "TOKEN_REFRESHED"])("invalidates an open password frame on a shared %s", async event => {
+    const auth = await mountController();
+    const proof = deferred<string>();
+    mocks.challenge.mockReturnValueOnce(proof.promise);
+    const attempt = auth.signIn(credentials);
+    const successor = event === "SIGNED_OUT" ? null
+      : { access_token: syntheticToken("other-tab"), user: { id: "account-b" } };
+    mocks.currentSession = successor;
+    mocks.getClaims.mockResolvedValue({ data: { claims: { ...claims, sub: "account-b" } }, error: null });
+    mocks.listener?.(event, successor);
+    await vi.advanceTimersByTimeAsync(0);
+    await renderController();
+    proof.resolve("late-proof");
+    expect(await attempt).toBe(false);
+    expect(mocks.challenge.mock.calls[0][1].aborted).toBe(true);
+    expect(mocks.signInWithPassword).not.toHaveBeenCalled();
+    expect(mocks.setRememberSessionPreference).not.toHaveBeenCalled();
+    expect(mocks.signOut).not.toHaveBeenCalled();
+    expect(mocks.scope).toBe(successor ? "account-b" : "guest");
+    expect(mocks.currentSession).toBe(successor);
+  });
+
+  it.each(["SIGNED_OUT", "SIGNED_IN", "TOKEN_REFRESHED"])("drops a dispatched password grant after %s", async event => {
+    const auth = await mountController();
+    const grant = deferred<{ data: { session: typeof session }; error: null }>();
+    mocks.signInWithPassword.mockReturnValueOnce(grant.promise);
+    const attempt = auth.signIn(credentials);
+    await flushMicrotasks();
+    expect(mocks.signInWithPassword).toHaveBeenCalledOnce();
+    const successor = event === "SIGNED_OUT" ? null : { access_token: syntheticToken("other"), user: { id: "account-b" } };
+    mocks.currentSession = successor;
+    mocks.getClaims.mockResolvedValue({ data: { claims: { ...claims, sub: "account-b" } }, error: null });
+    mocks.listener?.(event, successor);
+    await vi.advanceTimersByTimeAsync(0);
+    grant.resolve({ data: { session }, error: null });
+    expect(await attempt).toBe(false);
+    expect(mocks.currentSession).toBe(successor);
+    expect(mocks.scope).toBe(successor ? "account-b" : "guest");
+    expect(mocks.setSession).not.toHaveBeenCalled();
+    expect(mocks.setRememberSessionPreference).not.toHaveBeenCalled();
+    expect(mocks.signOut).not.toHaveBeenCalled();
+    expect(mocks.otpSignOut).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
+  });
+
+  it.each([true, false])("cancels an issued OTP request only for shared logout (shared=%s)", async shared => {
+    const auth = await mountController();
+    const response = deferred<unknown>();
+    mocks.invokeFunction.mockReturnValueOnce(response.promise);
+    const attempt = auth.requestEmailOtp(otpFields);
+    await flushMicrotasks();
+    expect(mocks.invokeFunction).toHaveBeenCalledOnce();
+    mocks.consumeLocalSdkLogout.mockReturnValue(undefined);
+    mocks.listener?.("SIGNED_OUT", null);
+    if (shared) mocks.peerLogout?.(() => true);
+    response.resolve({ data: { challengeId: "old-challenge" }, error: null });
+    expect(await attempt).toBe(!shared);
+    expect(Boolean((await renderController()).pendingEmailVerification)).toBe(!shared);
+  });
+
+  it.each([false, true])("closes the peer workspace only if its logout is still current (superseded: %s)", async superseded => {
+    mocks.currentSession = session;
+    await mountController();
+    expect((await renderController()).identity?.userId).toBe(session.user.id);
+    let current = true;
+    expect(mocks.peerLogout).toBeTypeOf("function");
+    mocks.peerLogout!(() => current);
+    if (superseded) current = false;
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await renderController()).identity?.userId).toBe(superseded ? session.user.id : undefined);
+    expect(mocks.scope).toBe(superseded ? session.user.id : "guest");
+  });
+
+  it("drops the shared workspace before verifying the surviving tab-only session", async () => {
+    mocks.currentSession = session;
+    await mountController();
+    expect((await renderController()).identity?.userId).toBe("account-a");
+    const remaining = { access_token: syntheticToken("private-tab"), user: { id: "account-b" } };
+    const verification = deferred<{ data: { claims: typeof claims }; error: null }>();
+    mocks.currentSession = remaining;
+    mocks.getClaims.mockReturnValueOnce(verification.promise);
+    mocks.peerLogout!(() => true, true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await renderController()).identity).toBeNull();
+    expect(mocks.scope).toBe("guest");
+    verification.resolve({ data: { claims: { ...claims, sub: "account-b" } }, error: null });
+    await flushMicrotasks();
+    expect((await renderController()).identity?.userId).toBe("account-b");
+    expect(mocks.scope).toBe("account-b");
+    expect(mocks.currentSession).toBe(remaining);
+    expect(mocks.signOut).not.toHaveBeenCalled();
+  });
+
+  it("keeps a queued local refresh when another private tab broadcasts a different session", async () => {
+    mocks.currentSession = session;
+    await mountController();
+    const local = { ...session, access_token: syntheticToken("local-rotation") };
+    const foreign = { access_token: syntheticToken("peer-rotation"), user: { id: "account-b" } };
+    mocks.isStoredSession.mockReturnValueOnce(true).mockReturnValueOnce(false);
+    mocks.listener?.("TOKEN_REFRESHED", local);
+    mocks.listener?.("TOKEN_REFRESHED", foreign);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.getClaims).toHaveBeenLastCalledWith(local.access_token);
+    expect((await renderController()).identity?.userId).toBe(session.user.id);
+  });
+
+  it("ignores a private peer refresh during an open security check", async () => {
+    const auth = await mountController();
+    const proof = deferred<string>();
+    mocks.challenge.mockReturnValueOnce(proof.promise);
+    const attempt = auth.signIn(credentials);
+    mocks.isStoredSession.mockReturnValueOnce(false);
+    mocks.listener?.("TOKEN_REFRESHED", { access_token: syntheticToken("private-peer"), user: { id: "account-b" } });
+    expect(mocks.challenge.mock.calls[0][1].aborted).toBe(false);
+    proof.resolve("current-proof");
+    expect(await attempt).toBe(true);
+  });
+
+  it("preserves the challenge across a same-session refocus and accepts its own grant event", async () => {
+    mocks.currentSession = session;
+    const auth = await mountController();
+    const proof = deferred<string>();
+    mocks.challenge.mockReturnValueOnce(proof.promise);
+    const attempt = auth.signIn(credentials);
+    mocks.listener?.("SIGNED_IN", session);
+    expect(mocks.challenge.mock.calls[0][1].aborted).toBe(false);
+    proof.resolve("current-proof");
+    expect(await attempt).toBe(true);
+    expect(mocks.signInWithPassword).toHaveBeenCalledTimes(1);
+  });
+
+  it("aborts an outstanding password challenge on local logout and ignores late proof", async () => {
+    const auth = await mountController();
+    const proof = deferred<string>();
+    mocks.challenge.mockReturnValueOnce(proof.promise);
+    const attempt = auth.signIn(credentials);
+    await auth.signOut();
+
+    expect(mocks.challenge.mock.calls[0][1].aborted).toBe(true);
+    proof.resolve("late-proof");
+    expect(await attempt).toBe(false);
+    expect(mocks.signInWithPassword).not.toHaveBeenCalled();
+    expect(mocks.signOut.mock.calls).toEqual([[{ scope: "local" }]]);
+    expect(mocks.scope).toBe("guest");
+  });
+
   it("requests only current-session revocation for ordinary workstation logout", async () => {
     const auth = await mountController();
     expect(await auth.signIn(credentials)).toBe(true);
@@ -707,6 +1082,19 @@ describe("browser authentication lifecycle", () => {
     expect(mocks.signOut.mock.calls).toEqual([[{ scope: "local" }]]);
     expect(mocks.scope).toBe("guest");
     expect((await renderController()).identity).toBeNull();
+  });
+
+  it("does not let a form edit cancel cleanup of the captured grant", async () => {
+    const auth = await mountController();
+    expect(await auth.signIn(credentials)).toBe(true);
+    const remote = deferred<{ error: null }>();
+    mocks.signOut.mockReturnValueOnce(remote.promise);
+    const pending = auth.signOut();
+    auth.clearEmailVerification();
+    remote.resolve({ error: null });
+    await pending;
+    expect(mocks.cleanupAllowed).toHaveBeenCalledWith(true);
+    expect(mocks.scope).toBe("guest");
   });
 
   it("clears local identity and account scope when remote sign-out rejects", async () => {
@@ -747,6 +1135,7 @@ describe("browser authentication lifecycle", () => {
     remote.resolve({ error: new Error("Synthetic remote revocation failure") });
     await signingOut;
 
+    expect(mocks.cleanupAllowed).toHaveBeenCalledWith(false);
     expect(mocks.clearWorkstationSessionStorage).not.toHaveBeenCalled();
     expect(mocks.scope).toBe("account-a");
   });
@@ -908,9 +1297,8 @@ describe("browser authentication lifecycle", () => {
     const signingInA = auth.signIn(credentials);
     await flushMicrotasks();
     await auth.signOut();
-    const sessionB = { access_token: ["synthetic", "second"].join("-") };
+    const sessionB = { ...session, user: { id: "account-b" }, access_token: ["synthetic", "second"].join("-") };
     mocks.signInWithPassword.mockImplementationOnce(async () => {
-      mocks.listener?.("SIGNED_IN", sessionB);
       return { data: { session: sessionB }, error: null };
     });
     mocks.getClaims.mockResolvedValueOnce({ data: { claims: { ...claims, sub: "account-b" } }, error: null });

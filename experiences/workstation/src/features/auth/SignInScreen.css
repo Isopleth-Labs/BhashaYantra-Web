@@ -1,3 +1,20 @@
+.workspace-security-check {
+  margin: auto;
+  padding: 1rem;
+  max-inline-size: calc(100vw - 1.5rem);
+  max-block-size: calc(100dvh - 1.5rem);
+  overflow: auto;
+  background: #f8eedd;
+  color: #332114;
+  border: 1px solid #aa8c69;
+  border-radius: 0.75rem;
+}
+.workspace-security-check[open] { display: grid; justify-items: center; gap: 0.75rem; }
+.workspace-security-check::backdrop { background: rgb(30 20 12 / 58%); }
+.workspace-security-check iframe { border: 0; max-width: 100%; }
+.workspace-security-check button { min-block-size: 44px; padding-inline: 1rem; text-decoration: underline; }
+.workspace-security-check button:focus-visible { outline: 2px solid #74400e; outline-offset: 2px; }
+
 .entry-signin {
   --signin-paper: #f8eedd;
   --signin-ink: #332114;

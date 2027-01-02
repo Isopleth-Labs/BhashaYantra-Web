@@ -1,5 +1,7 @@
 const MAX_ERROR_BODY_BYTES = 2_048;
+const CAPTCHA_DENIED = "Complete a fresh security check and try again.";
 const SAFE_REQUEST_ERRORS = new Set([
+  CAPTCHA_DENIED,
   "Enter a valid email address", "Invalid username", "Invalid display name", "Invalid request",
   "Wait 60 seconds before requesting another code", "Verification email could not be sent",
 ]);
@@ -46,7 +48,7 @@ export async function otpRequestFailureMessage(error: unknown, data?: unknown): 
   const rawStatus = context && typeof context === "object" ? (context as Record<string, unknown>).status : null;
   const status = typeof rawStatus === "number" && Number.isInteger(rawStatus) && rawStatus >= 100 && rawStatus <= 599 ? rawStatus : null;
   const response = context instanceof Response ? context : null;
-  const serverError = safeRequestError(data) ?? (response && (status === 400 || status === 429 || status === 503) ? await readRequestError(response) : null);
+  const serverError = safeRequestError(data) ?? (response && (status === 400 || status === 403 || status === 429 || status === 503) ? await readRequestError(response) : null);
 
   if (status === 429) {
     const retryHeader = response?.headers.get("Retry-After")?.trim() ?? "";
@@ -56,6 +58,7 @@ export async function otpRequestFailureMessage(error: unknown, data?: unknown): 
       ? "Too many code requests. Please try again later and check your inbox for a code already sent."
       : `Too many code requests. Wait ${seconds} second${seconds === 1 ? "" : "s"} before requesting another code.`;
   }
+  if (status === 403 && serverError === CAPTCHA_DENIED) return CAPTCHA_DENIED;
   if (status === 401 || status === 403) return "The verification request was not authorized. Refresh the page and try again, or contact support.";
   if (status === 503) return serverError === "Verification email could not be sent"
     ? "The email service could not send your code. Please try again later or contact support."

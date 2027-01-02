@@ -56,8 +56,13 @@ export function isStorageWritePending(storage: Storage, key: string): boolean {
   return pendingStorageChanges.get(storage)?.(key) ?? false;
 }
 
+type SafeStorage = Storage & {
+  tryPersistItem(key: string, value: string): boolean;
+  tryRemoveItem(key: string): boolean;
+};
+
 /** Failed writes shadow older persisted values; failed deletion stays deleted for this tab. */
-export function createSafeStorage(backing: Storage | null): Storage {
+export function createSafeStorage(backing: Storage | null): SafeStorage {
   const changed = new Map<string, string | null>();
   function keys() {
     const result = new Set<string>();
@@ -73,7 +78,7 @@ export function createSafeStorage(backing: Storage | null): Storage {
     }
     return [...result];
   }
-  const storage: Storage = {
+  const storage: SafeStorage = {
     get length() { return keys().length; },
     key(index) { return Number.isInteger(index) && index >= 0 ? keys()[index] ?? null : null; },
     getItem(key) {
@@ -82,15 +87,34 @@ export function createSafeStorage(backing: Storage | null): Storage {
     },
     setItem(key, value) {
       changed.set(String(key), String(value));
+      storage.tryPersistItem(key, value);
+    },
+    // Cross-tab state must never acquire a document-only fallback on failure.
+    tryPersistItem(key, value) {
       try {
-        if (backing) { backing.setItem(String(key), String(value)); changed.delete(String(key)); }
-        else storageUnavailable();
-      }
-      catch { storageUnavailable(); }
+        if (backing) {
+          backing.setItem(String(key), String(value));
+          changed.delete(String(key));
+          return true;
+        }
+      } catch { /* Quota or access denied. */ }
+      storageUnavailable();
+      return false;
     },
     removeItem(key) {
       changed.set(String(key), null);
       try { if (backing) { backing.removeItem(String(key)); changed.delete(String(key)); } } catch { storageUnavailable(); }
+    },
+    tryRemoveItem(key) {
+      try {
+        if (!backing) return false;
+        if (backing.getItem(key) !== null) {
+          backing.removeItem(key);
+          if (backing.getItem(key) !== null) return false;
+        }
+        changed.delete(String(key));
+        return true;
+      } catch { storageUnavailable(); return false; }
     },
     clear() { for (const key of keys()) this.removeItem(key); },
   };
@@ -135,8 +159,8 @@ export function createAccountStorage(backing: Storage) {
 }
 
 let captured = false;
-let local: Storage = createSafeStorage(null);
-let session: Storage = createSafeStorage(null);
+let local = createSafeStorage(null);
+let session = createSafeStorage(null);
 let accounts = createAccountStorage(local);
 let installed = false;
 

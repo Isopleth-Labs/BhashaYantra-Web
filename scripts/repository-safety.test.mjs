@@ -120,7 +120,7 @@ test('allow placeholder config and normal portable source', () => {
 
 test('only the reviewed backend selection can bypass local source exclusions', async t => {
   const temp = await ignoreFixture(t);
-  assert.equal(backendSourcePaths.length, 48);
+  assert.equal(backendSourcePaths.length, 49);
   assert.equal(new Set(backendPublishPaths).size, backendPublishPaths.length);
   for (const relative of backendPublishPaths) assert.equal(forbiddenPath(relative), false, relative);
   const sql = backendPublishPaths.filter(relative => relative.endsWith('.sql'));
@@ -235,6 +235,8 @@ test('existing destination is never overwritten', async () => {
 
 test('allowlist exports current assets, not old raw screenshots', async () => {
   const files = await exportFiles();
+  assert.ok(files.includes('scripts/v2-captcha-frame.js'));
+  assert.ok(files.includes('scripts/v2-release.mjs'));
   assert.ok(files.includes('public/captures/bhashayantra-start-typing-live-clean.png'));
   assert.ok(files.includes('public/footer-painted-courtyard-v10.webp'));
   assert.ok(!files.includes('public/captures/current.png'));

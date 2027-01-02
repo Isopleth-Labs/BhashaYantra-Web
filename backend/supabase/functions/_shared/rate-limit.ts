@@ -31,6 +31,9 @@ async function redis<T>(command: readonly (string | number)[]) {
   return payload.result as T;
 }
 
+// Private V2 binds this export to its fenced security-store command instead.
+export { redis as verifierCommand };
+
 const CONSUME_SCRIPT = `
 local current = tonumber(redis.call('GET', KEYS[1]) or '0')
 local cost = tonumber(ARGV[1])
