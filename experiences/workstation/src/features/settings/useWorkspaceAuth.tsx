@@ -68,6 +68,7 @@ function identityFromClaims(claims: AuthTokenClaims): WorkspaceIdentity {
 
 const locksUnavailable = "This browser cannot start a secure session. Use an updated browser with Web Locks over HTTPS.";
 const canPublishSession = () => typeof globalThis.navigator?.locks?.request === "function";
+type OtpPublication = { action: number; discard?: () => Promise<void> };
 function storageGuidance(remember: boolean) {
   return remember
     ? "This browser could not save your session. Free up browser storage or turn off Remember me before signing in again."
@@ -153,13 +154,10 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     if (proof) dispatched.current = { action };
     return proof;
   }, []);
-  // SDK SIGNED_IN/USER_UPDATED events may fire before verifyOtp/updateUser
-  // resolves. Those notifications cannot authorize an unfinished OTP flow.
-  const otpSessionActions = useRef(new Set<number>());
-  const automaticSessionSuppressed = useRef(false);
-  const rejectedOtpTokens = useRef(new Set<string>());
-  const rejectedOtpUsers = useRef(new Set<string>());
-  const revokingOtpSession = useRef(false);
+  // Only a current operation may own publication. An isolated client still
+  // cleaning up has no authority over SDK events from a subsequent sign-in.
+  const admission = useRef<"ready" | "blocked" | OtpPublication>("ready");
+  const rejectedTokens = useRef(new Set<string>());
 
   const clearVerificationDeadline = useCallback(() => {
     if (verificationDeadline.current !== null) clearTimeout(verificationDeadline.current);
@@ -178,37 +176,21 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
 
   const cancelOtpSessionPublication = useCallback(() => {
     captcha.current?.abort();
-    if (otpSessionActions.current.size === 0) return;
-    automaticSessionSuppressed.current = true;
+    const owner = admission.current;
+    if (typeof owner !== "object") return;
+    admission.current = "blocked";
     closeVerifiedWorkspace();
+    const action = actionGeneration.current;
+    void owner.discard?.().catch(() => {
+      if (action === actionGeneration.current && admission.current === "blocked") {
+        setMessage("Browser sign-out could not be confirmed. A session may remain after reload. Keep this profile private.");
+      }
+    });
   }, [closeVerifiedWorkspace]);
 
   const canHydrateAutomatically = useCallback((session: Session | null) => (
-    !automaticSessionSuppressed.current && otpSessionActions.current.size === 0
-      && (!session || !rejectedOtpTokens.current.has(session.access_token))
-      && (!session?.user?.id || !rejectedOtpUsers.current.has(session.user.id))
+    admission.current === "ready" && (!session || !rejectedTokens.current.has(session.access_token))
   ), []);
-
-  const quarantineStaleOtpSession = useCallback(async (session: Session | null) => {
-    if (session) {
-      rejectedOtpTokens.current.add(session.access_token);
-      rejectedOtpUsers.current.add(session.user.id);
-    }
-    const trusted = verifiedHydration.current;
-    if (!trusted || !supabase) return;
-    const action = actionGeneration.current;
-    const current = await supabase.auth.getSession().catch(() => null);
-    if (action !== actionGeneration.current || verifiedHydration.current !== trusted) return;
-    // A late SDK exchange can also replace its persisted credentials. Preserve
-    // a newer login only when the SDK still holds that exact verified session;
-    // never show one user's local workspace with another user's cloud session.
-    if (current?.data.session?.access_token !== trusted.token) {
-      automaticSessionSuppressed.current = true;
-      closeVerifiedWorkspace();
-      setLoading(false);
-      setMessage("The session changed while verification was finishing. Sign in again to continue safely.");
-    }
-  }, [closeVerifiedWorkspace]);
 
   const scheduleVerificationDeadline = useCallback((claims: AuthTokenClaims) => {
     clearVerificationDeadline();
@@ -318,7 +300,6 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
   useEffect(() => {
     if (!supabase) return;
     let active = true;
-    const trackedOtpActions = otpSessionActions.current;
     const startupNotification = notificationGeneration.current;
     // A startup refresh may report null after a private sign-in, which
     // publishes no SIGNED_IN event on the main SDK channel.
@@ -348,16 +329,11 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
         setLoading(false);
         setMessage("Your session changed. Please check the active account before continuing.");
       }
-      if (session && otpSessionActions.current.size > 0) {
-        rejectedOtpTokens.current.add(session.access_token);
-        if (session.user?.id) rejectedOtpUsers.current.add(session.user.id);
-      }
-      if (event === "SIGNED_OUT" && otpSessionActions.current.size > 0) {
+      if (event === "SIGNED_OUT" && typeof admission.current === "object") {
         actionGeneration.current += 1;
-        automaticSessionSuppressed.current = true;
-        closeVerifiedWorkspace();
+        cancelOtpSessionPublication();
         setLoading(false);
-        if (!revokingOtpSession.current) setMessage("Your session ended before verification completed. Sign in again.");
+        setMessage("Your session ended before verification completed. Sign in again.");
         return;
       }
       if (!canHydrateAutomatically(session)) return;
@@ -385,8 +361,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       handleAuthChange("SIGNED_OUT", null, current, hasTabSession));
     return () => {
       active = false;
-      captcha.current?.abort();
-      if (trackedOtpActions.size > 0) automaticSessionSuppressed.current = true;
+      cancelOtpSessionPublication();
       actionGeneration.current += 1;
       hydrationGeneration.current += 1;
       notificationGeneration.current += 1;
@@ -396,12 +371,12 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       listener.subscription.unsubscribe();
       unsubscribeLogout();
     };
-  }, [canHydrateAutomatically, clearVerificationDeadline, closeVerifiedWorkspace, hydrateSession]);
+  }, [canHydrateAutomatically, cancelOtpSessionPublication, clearVerificationDeadline, hydrateSession]);
 
   const endLocalSession = useCallback(async (message: string) => {
     const action = ++actionGeneration.current;
     captcha.current?.abort();
-    automaticSessionSuppressed.current = true;
+    admission.current = "blocked";
     closeVerifiedWorkspace();
     setPendingEmailVerification(null);
     setLoading(false);
@@ -475,9 +450,8 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       if (!published || !saved.data.session) throw new Error("Secure sign-in could not be completed.");
       const nextIdentity = await hydrateSession(saved.data.session, claims);
       if (action !== actionGeneration.current || !nextIdentity) return false;
-      rejectedOtpTokens.current.delete(data.session.access_token);
-      if (data.session.user?.id) rejectedOtpUsers.current.delete(data.session.user.id);
-      automaticSessionSuppressed.current = false;
+      rejectedTokens.current.delete(data.session.access_token);
+      admission.current = "ready";
       return true;
     } catch (error) {
       if (action !== actionGeneration.current) return false;
@@ -489,7 +463,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       if (dispatched.current?.action === action) dispatched.current = null;
       if (isolated) {
         if (granted && !published) {
-          rejectedOtpTokens.current.add(granted.access_token);
+          rejectedTokens.current.add(granted.access_token);
           await isolated.auth.signOut({ scope: "local" }).catch(() => undefined);
         }
         await isolated.auth.dispose().catch(() => undefined);
@@ -646,25 +620,21 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     }
     setLoading(true);
     setMessage("Checking your one-time code…");
-    let sessionMutationStarted = false;
+    const operation: OtpPublication = { action };
     let passwordSaved = false;
     let sessionFromOtp: Session | null = null;
     let sessionAccepted = false;
     let publicationStarted = false;
-    let credentialsStored = false;
     let otpClient: ReturnType<typeof createOtpAuthClient> = null;
     const browserClient = supabase;
     const sameGrant = captureOtpBaseline();
-    const staleResult = async () => {
-      // The SDK can still be awaiting its user lookup when a newer login
-      // takes over. Only an actual credential write can displace that login.
-      if (credentialsStored) await quarantineStaleOtpSession(sessionFromOtp);
-      return false;
-    };
     const rejectSession = async (failureMessage: string, cause?: unknown) => {
       if (action !== actionGeneration.current) return false;
-      automaticSessionSuppressed.current = true;
-      closeVerifiedWorkspace();
+      if (admission.current === operation) cancelOtpSessionPublication();
+      else {
+        admission.current = "blocked";
+        closeVerifiedWorkspace();
+      }
       setLoading(false);
       const storageFailure = cause instanceof SessionPersistenceError;
       if (passwordSaved || storageFailure) setPendingEmailVerification(null);
@@ -714,23 +684,21 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       const isolatedClient = createOtpAuthClient();
       if (!isolatedClient) return await rejectSession("Supabase Auth is not configured in this build.");
       otpClient = isolatedClient;
-      sessionMutationStarted = true;
-      otpSessionActions.current.add(action);
-      automaticSessionSuppressed.current = true;
+      admission.current = operation;
       closeVerifiedWorkspace();
       const { data, error } = await isolatedClient.auth.verifyOtp({
         token_hash: verified.tokenHash,
         type: verified.type ?? "magiclink",
       });
       sessionFromOtp = data.session;
-      if (action !== actionGeneration.current) return await staleResult();
+      if (action !== actionGeneration.current) return false;
       if (error || !data.session) {
         return await rejectSession("Secure session could not be created. Request a fresh code and try again.");
       }
       // Verify the server-issued identity before any password mutation. Do not
       // publish it through hydrateSession until the password flow succeeds.
       const { data: verifiedClaims, error: claimsError } = await isolatedClient.auth.getClaims(data.session.access_token).catch(() => ({ data: null, error: true }));
-      if (action !== actionGeneration.current) return await staleResult();
+      if (action !== actionGeneration.current) return false;
       const sessionClaims = claimsError ? null : parseAuthTokenClaims(verifiedClaims?.claims);
       if (!sessionClaims || sessionClaims.expiresAt * 1000 <= Date.now()
         || sessionClaims.sub !== data.session.user.id || sessionClaims.email.trim().toLowerCase() !== normalizedEmail) {
@@ -741,7 +709,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       }
       const verifiedOtpSession = data.session;
       const sessionMatchesBeforeSave = await browserSessionUnchanged();
-      if (action !== actionGeneration.current) return await staleResult();
+      if (action !== actionGeneration.current) return false;
       if (!sessionMatchesBeforeSave || !unchanged()) return await rejectSession(sessionChangedMessage);
       if (pendingEmailVerification?.intent === "create" || pendingEmailVerification?.intent === "reset") {
         if (!canPublishSession()) return await rejectSession(locksUnavailable);
@@ -749,7 +717,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
           return await rejectSession("Enter a valid new password with at least 8 characters and try again.");
         }
         const { error: passwordError } = await isolatedClient.auth.updateUser({ password });
-        if (action !== actionGeneration.current) return await staleResult();
+        if (action !== actionGeneration.current) return false;
         if (passwordError) {
           return await rejectSession("The new password could not be saved. Request a fresh code and try again.");
         }
@@ -758,7 +726,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       // A long password request may rotate the isolated client's token. Publish
       // its current, verified session, not stale credentials from the exchange.
       const { data: isolatedState, error: isolatedStateError } = await isolatedClient.auth.getSession();
-      if (action !== actionGeneration.current) return await staleResult();
+      if (action !== actionGeneration.current) return false;
       const readySession = isolatedState.session;
       if (isolatedStateError || !readySession || readySession.user.id !== sessionClaims.sub
         || typeof readySession.refresh_token !== "string" || !readySession.refresh_token) {
@@ -769,62 +737,54 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
         const rotatedClaims = await isolatedClient.auth.getClaims(readySession.access_token);
         readyClaims = rotatedClaims.error ? null : parseAuthTokenClaims(rotatedClaims.data?.claims);
       }
-      if (action !== actionGeneration.current) return await staleResult();
+      if (action !== actionGeneration.current) return false;
       if (!readyClaims || readyClaims.expiresAt * 1000 <= Date.now() || readyClaims.sub !== readySession.user.id
         || readyClaims.email.trim().toLowerCase() !== normalizedEmail || readyClaims.role !== role) {
         return await rejectSession("Account token could not be verified.");
       }
       const sessionMatchesBeforePublication = await browserSessionUnchanged();
-      if (action !== actionGeneration.current) return await staleResult();
+      if (action !== actionGeneration.current) return false;
       if (!sessionMatchesBeforePublication) return await rejectSession(sessionChangedMessage);
       publicationStarted = true;
       sessionFromOtp = readySession;
       const { data: published, error: publicationError } = await publishVerifiedSession(readySession,
-        rememberSession, () => action === actionGeneration.current && unchanged(), () => { credentialsStored = true; });
-      if (action !== actionGeneration.current) return await staleResult();
+        rememberSession, () => admission.current === operation && operation.action === actionGeneration.current && unchanged(),
+        discard => { operation.discard = discard; });
+      if (action !== actionGeneration.current) return false;
       if (publicationError || !published.session || published.session.user.id !== readyClaims.sub) {
         return await rejectSession("Secure session could not be created. Request a fresh code and try again.", publicationError);
       }
       sessionFromOtp = published.session;
       const nextIdentity = await hydrateSession(published.session);
-      if (action !== actionGeneration.current) return await staleResult();
+      if (action !== actionGeneration.current) return false;
       if (!nextIdentity || nextIdentity.role !== role) {
         return await rejectSession(nextIdentity ? `This email belongs to a ${nextIdentity.role} account. Use the ${nextIdentity.role} login.` : "Account token could not be verified.");
       }
       sessionAccepted = true;
-      rejectedOtpTokens.current.delete(published.session.access_token);
-      rejectedOtpUsers.current.delete(published.session.user.id);
+      rejectedTokens.current.delete(published.session.access_token);
+      admission.current = "ready";
       setPendingEmailVerification(null);
       const successMessage = pendingEmailVerification?.intent === "reset" ? "Password changed successfully. Your secure session is ready." : pendingEmailVerification?.intent === "create" ? "Email verified. Your password and secure session are ready." : "Email verified. Your secure session is ready.";
       setMessage(successMessage);
       return true;
     } catch (error) {
-      if (action !== actionGeneration.current) return sessionMutationStarted ? await staleResult() : false;
-      if (sessionMutationStarted) return await rejectSession("Secure verification could not be completed. Request a fresh code and try again.", error);
+      if (action !== actionGeneration.current) return false;
+      if (otpClient) return await rejectSession("Secure verification could not be completed. Request a fresh code and try again.", error);
       setLoading(false);
       setMessage(errorMessage(error, "The verification service could not be reached. Check your connection and try again."));
       return false;
     } finally {
-      if (sessionMutationStarted) {
-        if (!sessionAccepted && publicationStarted && sessionFromOtp) {
-          rejectedOtpTokens.current.add(sessionFromOtp.access_token);
-          if (credentialsStored) rejectedOtpUsers.current.add(sessionFromOtp.user.id);
-        }
-        if (!sessionAccepted && sessionFromOtp && otpClient) {
+      if (otpClient) {
+        if (!sessionAccepted && sessionFromOtp) {
+          if (publicationStarted) rejectedTokens.current.add(sessionFromOtp.access_token);
           try { await otpClient.auth.signOut({ scope: "local" }); }
           catch { /* This isolated flow stays unpublished even if cleanup fails. */ }
         }
-        if (otpClient) {
-          // Remove the transient client's visibility/background listeners without
-          // revoking credentials that a successful flow transferred to main auth.
-          try { await otpClient.auth.dispose(); }
-          catch { /* Cleanup cannot turn a verified result into a new login. */ }
-        }
-        otpSessionActions.current.delete(action);
-        if (sessionAccepted && action === actionGeneration.current) automaticSessionSuppressed.current = false;
+        try { await otpClient.auth.dispose(); }
+        catch { /* Cleanup cannot turn a verified result into a new login. */ }
       }
     }
-  }, [cancelOtpSessionPublication, closeVerifiedWorkspace, hydrateSession, pendingEmailVerification, quarantineStaleOtpSession]);
+  }, [cancelOtpSessionPublication, closeVerifiedWorkspace, hydrateSession, pendingEmailVerification]);
 
   const clearEmailVerification = useCallback(() => {
     actionGeneration.current += 1;

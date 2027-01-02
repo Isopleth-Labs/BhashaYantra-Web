@@ -4,6 +4,7 @@ import type { WorkspaceAuthController } from "./useWorkspaceAuth";
 const mocks = vi.hoisted(() => ({
   challenge: vi.fn(),
   beforeSave: vi.fn<() => Promise<void> | undefined>(),
+  discard: vi.fn(async () => {}),
   sameGrant: vi.fn(() => true),
   states: [] as unknown[],
   stateCursor: 0,
@@ -83,13 +84,13 @@ vi.mock("@/data/supabase/client", () => ({
     const original = mocks.currentSession;
     return () => original === mocks.currentSession;
   },
-  publishVerifiedSession: async (next: typeof session, remember: boolean, current: () => boolean, committed?: () => void) => {
+  publishVerifiedSession: async (next: typeof session, remember: boolean, current: () => boolean, committed?: (discard: () => Promise<void>) => void) => {
     const wait = mocks.beforeSave();
     if (wait) await wait;
     if (!current()) throw new Error("Session changed");
     mocks.setRememberSessionPreference(remember);
     const result = await mocks.setSession({ access_token: next.access_token, refresh_token: next.refresh_token });
-    if (result.data.session) committed?.();
+    if (result.data.session) committed?.(mocks.discard);
     return result;
   },
   createOtpAuthClient: () => {
@@ -665,6 +666,72 @@ describe("browser authentication lifecycle", () => {
     expect(mocks.signOut).not.toHaveBeenCalled();
   });
 
+  it.each(["before cleanup", "after cleanup", "during cleanup", "different account"])(
+    "keeps the winning grant renewable across delayed publisher events (%s)", async ordering => {
+      const auth = await startChallenge("sign-in");
+      const save = deferred<void>();
+      const entered = deferred<void>();
+      mocks.invokeFunction.mockResolvedValueOnce({ data: { tokenHash: "fixture" }, error: null });
+      mocks.beforeSave.mockImplementationOnce(() => { entered.resolve(); return save.promise; });
+      const verifying = auth.verifyEmailOtp({ ...otpFields, login: "123456" });
+      await entered.promise;
+      auth.clearEmailVerification();
+      const sub = ordering === "different account" ? "account-b" : claims.sub;
+      const newer = { ...session, user: { id: sub }, access_token: syntheticToken(sub === claims.sub ? "password" : "second"),
+        refresh_token: syntheticToken("password-refresh") };
+      mocks.signInWithPassword.mockResolvedValueOnce({ data: { session: newer }, error: null });
+      mocks.getClaims.mockResolvedValue({ data: { claims: { ...claims, sub } }, error: null });
+      expect(await auth.signIn(credentials)).toBe(true);
+      if (ordering !== "after cleanup") mocks.listener?.("SIGNED_IN", newer);
+      if (ordering !== "during cleanup") {
+        save.resolve();
+        expect(await verifying).toBe(false);
+      }
+      if (ordering === "after cleanup") mocks.listener?.("SIGNED_IN", newer);
+      await vi.advanceTimersByTimeAsync(0);
+      const checks = mocks.getClaims.mock.calls.length;
+      for (let i = 1; i <= 3; i++) {
+        const rotated = { ...newer, access_token: syntheticToken("renew-" + i), refresh_token: syntheticToken("refresh-" + i) };
+        mocks.currentSession = rotated;
+        mocks.listener?.("TOKEN_REFRESHED", rotated);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mocks.getClaims).toHaveBeenCalledTimes(checks + i);
+        expect(mocks.getClaims).toHaveBeenLastCalledWith(rotated.access_token);
+        expect(mocks.scope).toBe(sub);
+        if (i === 1 && ordering === "during cleanup") {
+          save.resolve();
+          expect(await verifying).toBe(false);
+        }
+      }
+      expect(mocks.signOut).not.toHaveBeenCalled();
+      expect(mocks.setSession).toHaveBeenCalledOnce();
+      expect(mocks.otpSignOut).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
+    });
+
+  it("retires a committed OTP on Back while claims wait and leaves the same user's replacement renewable", async () => {
+    const auth = await startChallenge("sign-in");
+    const waiting = deferred<void>();
+    const lookup = deferred<{ data: { claims: typeof claims }; error: null }>();
+    mocks.invokeFunction.mockResolvedValueOnce({ data: { tokenHash: "fixture" }, error: null });
+    mocks.getClaims.mockImplementationOnce(() => { waiting.resolve(); return lookup.promise; });
+    const verifying = auth.verifyEmailOtp({ ...otpFields, login: "123456" });
+    await waiting.promise;
+    auth.clearEmailVerification();
+    expect(mocks.discard).toHaveBeenCalledOnce();
+    const newer = { ...session, access_token: syntheticToken("new-password") };
+    mocks.signInWithPassword.mockResolvedValueOnce({ data: { session: newer }, error: null });
+    expect(await auth.signIn(credentials)).toBe(true);
+    lookup.resolve({ data: { claims }, error: null });
+    expect(await verifying).toBe(false);
+    const rotated = { ...newer, access_token: syntheticToken("password-rotation") };
+    mocks.listener?.("TOKEN_REFRESHED", rotated);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.getClaims).toHaveBeenLastCalledWith(rotated.access_token);
+    expect(mocks.scope).toBe(claims.sub);
+    expect(mocks.discard).toHaveBeenCalledOnce();
+    expect(mocks.signOut).not.toHaveBeenCalled();
+  });
+
   it("allows a fresh controlled login and normal refresh after a cancelled OTP flow", async () => {
     const auth = await startChallenge("reset");
     const verification = deferred<{ data: { claims: typeof claims }; error: null }>();
@@ -894,6 +961,26 @@ describe("browser authentication lifecycle", () => {
       expect(mocks.scope).toBe("guest");
     },
   );
+
+  it("never republishes a rotation verified after local logout", async () => {
+    const auth = await mountController();
+    expect(await auth.signIn(credentials)).toBe(true);
+    const lookup = deferred<{ data: { claims: typeof claims }; error: null }>();
+    mocks.getClaims.mockReturnValueOnce(lookup.promise);
+    const rotation = { ...session, access_token: syntheticToken("pending-renewal") };
+    mocks.currentSession = rotation;
+    mocks.listener?.("TOKEN_REFRESHED", rotation);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.getClaims).toHaveBeenLastCalledWith(rotation.access_token);
+    await auth.signOut();
+    mocks.setAccountStorageScope.mockClear();
+    lookup.resolve({ data: { claims }, error: null });
+    mocks.listener?.("SIGNED_IN", rotation);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.scope).toBe("guest");
+    expect(mocks.setAccountStorageScope).not.toHaveBeenCalledWith(claims.sub);
+    expect(mocks.signOut).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
+  });
 
   it("does not restore a stale startup session after a newer auth notification", async () => {
     const startup = deferred<{ data: { session: typeof session | null } }>();

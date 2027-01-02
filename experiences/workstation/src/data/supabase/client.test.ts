@@ -305,6 +305,29 @@ describe("session changes with the installed Supabase SDK", () => {
     }
   });
 
+  it.each([true, false])("retires only the originating grant after multiple SDK rotations (remember=%s)", async remember => {
+    vi.stubGlobal("navigator", { locks: { request: (_name: string, work: () => void) => Promise.resolve().then(work) } });
+    let sequence = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(url.endsWith("/user")
+      ? user : session(user, 3600, "rotated-" + ++sequence))));
+    const client = await import("./client");
+    await client.supabase!.auth.getSession();
+    const stored = vi.fn<(discard: () => Promise<void>) => void>();
+    const publish = (tag: string) => client.publishVerifiedSession(session(user, 3600, tag), remember, client.captureSessionRevision(), stored);
+    expect((await publish("otp")).error).toBeNull();
+    const discard = stored.mock.calls[0][0];
+    expect(discard).toBeTypeOf("function");
+    for (let i = 0; i < 3; i++) expect((await client.supabase!.auth.refreshSession()).error).toBeNull();
+    expect(sequence).toBe(3);
+    await discard();
+    expect((await client.supabase!.auth.getSession()).data.session).toBeNull();
+    const replacement = await publish("password");
+    expect(replacement.error).toBeNull();
+    await discard();
+    expect(client.isStoredSession(replacement.data.session!)).toBe(true);
+    expect(broadcasts.filter(b => b.event === "SIGNED_OUT")).toHaveLength(0);
+  });
+
   it("retains refresh ownership when the preceding queued SDK read releases its lock", async () => {
     vi.stubGlobal("navigator", { locks: { request: (_name: string, work: () => void) => Promise.resolve().then(work) } });
     const rotated = session(user, 3600, "next");

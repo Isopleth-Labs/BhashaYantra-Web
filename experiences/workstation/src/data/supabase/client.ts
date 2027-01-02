@@ -406,7 +406,8 @@ export async function signOutCapturedSession(current: () => boolean) {
 
 // setSession awaits /user before saving and may remove storage on error. Give
 // this transaction a write-only adapter, so it can never erase another login.
-export async function publishVerifiedSession(session: Session, remember: boolean, current: () => boolean, onStored?: () => void) {
+export async function publishVerifiedSession(session: Session, remember: boolean, current: () => boolean,
+  onStored?: (discard: () => Promise<void>) => void) {
   if (!publicConfig || !workstationStorageKey || !current() || typeof globalThis.navigator?.locks?.request !== "function") {
     throw new Error("Secure session publication unavailable");
   }
@@ -430,7 +431,17 @@ export async function publishVerifiedSession(session: Session, remember: boolean
           const publication = remember || displacesShared ? undefined
             : { revision: getRawBrowserStorage("local").getItem(revisionKey), grantId: id };
           storeGrant(slot, JSON.stringify({ ...next, workstationGrantId: id }), remember);
-          onStored?.();
+          // A cancelled operation can retire only its own write. Recheck the
+          // original slot under the storage lock, even after a token rotation.
+          onStored?.(async () => {
+            const kind = remember ? "local" : "session";
+            const ownsGrant = () => readStoredGrantId(getRawBrowserStorage(kind).getItem(authKey(slot))) === id;
+            try {
+              await clearWorkstationSessionStorage(ownsGrant, kind);
+            } catch (error) {
+              if (!(error instanceof LogoutSupersededError)) throw error;
+            }
+          });
           setRememberSessionPreference(remember);
           privatePublication = publication;
           return displacesShared ? "logout" : remember ? "session" : false;
