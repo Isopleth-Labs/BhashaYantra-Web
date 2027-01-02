@@ -90,7 +90,7 @@ export function impact({graph,nodes,links},key) {
     }
     const affected = new Set([file]);
     for (const p of affected) {
-      if (!suite(p)) for (const importer of reverse.get(p) ?? []) affected.add(importer);
+      for (const importer of reverse.get(p) ?? []) affected.add(importer);
     }
     const indirectTests = [...affected].filter(p => p && p !== file && suite(p) && !tests.has(p));
     return {commit:graph.commit,id:n.id,callers:[...incoming],downstream:[...outgoing],state:[...state],tests:[...tests],indirectTests};

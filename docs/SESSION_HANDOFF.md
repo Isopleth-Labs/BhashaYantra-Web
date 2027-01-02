@@ -47,3 +47,14 @@ Next change starts with [security invariants](SECURITY_INVARIANTS.md), [decision
 - Evidence — Reproduced the main-range error and a failing fixture. Test the introduction alone, valid first entry, incomplete first entry followed by a complete neighbour and an invalid second preamble.
 - Risks — Structural validation cannot judge evidence quality. Keep manual review and advisory enforcement.
 - Rollback — Revert just this change if necessary and inspect initial ranges manually. No application or service action.
+
+## PR 51 · Follow-up from the independent review
+
+- Reason — Reproduction exposed lazy object retrieval, an unscreened path, a checkout race, masked short writes and incomplete helper traversal.
+- Modules — Offline graph launcher, inputs, pipeline, publication, report and regression tests.
+- Dependencies — Local Git objects, the existing secret scanner, the HEAD and tooling guard, exclusive file creation and the reverse dependency set.
+- Before — A file-only partial clone fetched a promised blob. A flagged filename reached the batch reader. A simulated checkout change during status let the previous revision pass. A short metrics write left a partial stage and hid its failure. A test behind a helper was absent.
+- After — Disable lazy fetching and Git transports, check admitted names before blob reads, bracket final status with revision checks, track staging files on exclusive open and traverse test helpers once per path.
+- Evidence — Five regression cases pass alongside the original 22. The synthetic clone uses a temporary local file remote only. Strict tool lint passes. Repeat both check ranges after commit.
+- Risks — The guard samples a checkout and cannot lock it against an adversarial writer. Require a trusted, stationary checkout, a complete object store and a Git version supporting --no-lazy-fetch. Skip no required application tests based on this graph.
+- Rollback — Revert this follow-up independently and use a complete offline clone. Inspect staging failures and test dependencies manually. No application rollback.

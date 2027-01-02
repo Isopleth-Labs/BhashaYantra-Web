@@ -7,8 +7,9 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('../../',import.meta.url));
-const git = (args,input) => execFileSync('git',['--no-replace-objects',...args],{
-  cwd:root, input, maxBuffer:128*1024*1024, stdio:['pipe','pipe','pipe']
+const git = (args,input) => execFileSync('git',['--no-lazy-fetch','--no-replace-objects','-c','core.fsmonitor=false',...args],{
+  cwd:root, input, maxBuffer:128*1024*1024, stdio:['pipe','pipe','pipe'],
+  env:{...process.env,GIT_ALLOW_PROTOCOL:'',GIT_TERMINAL_PROMPT:'0'}
 });
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const local = [

@@ -1,5 +1,5 @@
 import { lstatSync, realpathSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync,
-  renameSync, readdirSync, unlinkSync, rmdirSync } from 'node:fs';
+  renameSync, readdirSync, unlinkSync, rmdirSync, openSync, closeSync, fsyncSync } from 'node:fs';
 import path from 'node:path';
 import { hash } from './inputs.mjs';
 
@@ -88,8 +88,14 @@ export function publish(home,expected,graph,metrics,assertCurrent) {
   try {
     for (const [index,bytes] of [graph,metrics,receipt].entries()) {
       const file=path.join(stage,files[index]);
-      writeFileSync(file,bytes,{flag:'wx',mode:0o600,flush:true});
+      const fd=openSync(file,'wx',0o600);
       written.push(file);
+      try {
+        writeFileSync(fd,bytes);
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
     }
     verify(stage,expected,receipt);
     assertCurrent();

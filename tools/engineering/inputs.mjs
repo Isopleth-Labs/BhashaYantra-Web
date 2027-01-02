@@ -47,6 +47,7 @@ export function parseTree(bytes) {
 export function source(commit,git) {
   const entries = parseTree(git(['ls-tree','-r','-z','--full-tree',commit]));
   const included = entries.filter(e=>e.mode.startsWith('100') && approved(e.name));
+  if (included.some(e=>secretFindings(e.name).length)) throw new Error('Refusing flagged path. Review locally.');
   const files = new Map(included.map(e=>[e.name,'']));
   const selected = included.filter(e=>script(e.name) || e.name.endsWith('.sql'));
   const raw = git(['cat-file','--batch'],selected.map(e=>e.oid+'\n').join(''));

@@ -38,6 +38,13 @@ function build(snapshot,expected,assertCurrent,env) {
   console.log(metadata,report.totals,result);
 }
 
+export function checkoutDirty(git,guard) {
+  guard();
+  const status=git(['status','--porcelain','-z','--untracked-files=all']);
+  guard();
+  return status.length > 0;
+}
+
 export function run([cmd,arg,rev],git,head,toolHash,guard) {
   external(home);
   const commit = (cmd === 'build' ? arg : rev) || head;
@@ -49,14 +56,11 @@ export function run([cmd,arg,rev],git,head,toolHash,guard) {
     extractor:hash(toolHash+environment),sourceHash:snapshot.sourceHash};
   if (cmd==='build') return build(snapshot,expected,guard,environment);
   const graph=readSnapshot(home,expected);
-  guard();
-  const dirty = git(['status','--porcelain','-z','--untracked-files=all']).length > 0;
   if (cmd === 'impact' && arg) {
-    if (dirty) console.error('Committed snapshot only. Inspect the working diff separately.');
+    if (checkoutDirty(git,guard)) console.error('Committed snapshot only. Inspect the working diff separately.');
     return console.log(JSON.stringify(impact(graph,arg),null,2));
   }
   if (cmd !== 'check' || rev) throw new Error('Use build [SHA], check [base SHA] or impact <symbol or path> [SHA]');
-  if (dirty) throw new Error('Uncommitted changes');
   const base = arg ?? git(['rev-parse',head+'^']).toString().trim();
   if (!/^[a-f0-9]{40}$/.test(base)) throw new Error('Supply a full base SHA');
   git(['merge-base','--is-ancestor',base,commit]);
@@ -64,5 +68,6 @@ export function run([cmd,arg,rev],git,head,toolHash,guard) {
   const record=id=>git(['show',id+':'+file]).toString();
   const before=git(['ls-tree',base,'--',file]).length ? record(base) : '';
   checkHandoff(before,record(commit));
+  if (checkoutDirty(git,guard)) throw new Error('Uncommitted changes');
   console.log('Graph and change record verified',commit);
 }

@@ -6,13 +6,93 @@ import { capture } from './graph.mjs';
 import { analyse } from './structure.mjs';
 import { boundaries, impact } from './report.mjs';
 import { graphify, extract } from './graphify.mjs';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { readFileSync, mkdtempSync, writeFileSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import * as pipeline from './pipeline.mjs';
+
+test('a clean status sampled across a checkout change cannot certify the starting revision',()=>{
+  let head='first';
+  const guard=()=>{if (head!=='first') throw Error('moved');};
+  const status=args=>{
+    assert.equal(args[0],'status');
+    head='second';
+    return Buffer.alloc(0);
+  };
+  assert.throws(()=>pipeline.checkoutDirty(status,guard),/moved/);
+});
+
+test('a path matching the secret policy never reaches blob selection',()=>{
+  const p='app/ghp_'+'x'.repeat(35)+'.ts';
+  assert.throws(()=>source('ref',args=>{
+    assert.equal(args[0],'ls-tree');
+    return tree(p);
+  }),/flagged path/);
+});
+
+test('reverse impact traverses helpers in tests directories, even through a cycle',()=>{
+  const model='app/model.ts', helper='app/tests/helper.ts', consumer='app/model.test.ts';
+  const files=new Map([[model,'export const n=1'],[helper,'import "../model"; import "../model.test"'],
+    [consumer,'import "./tests/helper"']]);
+  const nodes=[...files.keys()].map(id=>({id,kind:'file',source_file:id}));
+  const [result]=impact({graph:{},nodes,links:analyse(files).links},model);
+  assert.ok(result.tests.includes(helper));
+  assert.deepEqual(result.indirectTests,[consumer]);
+});
+
+test('a short staging write preserves the error and the last generation',t=>{
+  const home=scratch(t);
+  publish(home,...fixture(),()=>{});
+  const failure=Error('synthetic short write');
+  const original=fs.writeFileSync;
+  let writes=0;
+  const mock=t.mock.method(fs,'writeFileSync',(p,bytes,options)=>{
+    if (++writes!==2) return original(p,bytes,options);
+    original(p,'{',options);
+    throw failure;
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.throws(()=>publish(home,...fixture(),()=>{}),e=>e===failure);
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(readdirSync(path.join(home,'graphs',identity.commit)),[identity.extractor]);
+  assert.equal(readSnapshot(home,identity).value,0);
+});
+
+test('an absent promised tool blob cannot trigger a lazy fetch, even from a local remote',t=>{
+  const root=scratch(t), repo=path.join(root,'repo'), clone=path.join(root,'clone');
+  const env={...process.env,GIT_ALLOW_PROTOCOL:'file',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null'};
+  for (const k of ['GIT_DIR','GIT_INDEX_FILE','GIT_WORK_TREE','GIT_OBJECT_DIRECTORY','GIT_ALTERNATE_OBJECT_DIRECTORIES']) delete env[k];
+  function git(cwd,...args) {
+    const r=spawnSync('git',args,{cwd,env,encoding:'utf8'});
+    assert.equal(r.status,0,r.stderr);
+    return r.stdout.trim();
+  }
+  git(root,'init','-q',repo);
+  git(repo,'config','uploadpack.allowFilter','true');
+  fs.mkdirSync(path.join(repo,'scripts'));
+  const file='scripts/backend-source-policy.mjs';
+  writeFileSync(path.join(repo,file),'// synthetic policy\n');
+  git(repo,'add',file);
+  git(repo,'-c','user.name=Fixture','-c','user.email=test@example.invalid','commit','-qm','fixture');
+  git(root,'clone','-q','--filter=blob:none','--no-checkout',pathToFileURL(repo).href,clone);
+  const missing=()=>git(clone,'--no-lazy-fetch','rev-list','--objects','--all','--missing=print').includes('?');
+  assert.ok(missing());
+  const result=spawnSync(process.execPath,[fileURLToPath(new URL('./graph.mjs',import.meta.url)),'check'],{
+    cwd:clone,env:{...env,GIT_DIR:path.join(clone,'.git'),GIT_WORK_TREE:clone},timeout:15000
+  });
+  assert.equal(result.status,1);
+  assert.ok(missing(),'launcher fetched the promised tool');
+});
 
 test('private, environment and unreviewed backend inputs stay out, including local config', () => {
   for (const file of ['.env.example', '.openai/hosting.json', 'app/.env.local', 'app/private/a.ts',
