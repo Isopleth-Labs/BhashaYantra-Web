@@ -19,7 +19,7 @@ const extractor = () => hash(ts.version + ['graph','graphify','structure','repor
 export function approved(p) {
   if (forbiddenPath(p) || !/^[\w./()[\]-]+$/.test(p) || /(^|\/)\.\.?(\/|$)|^\/|\/\//.test(p)) return false;
   if (/(^|\/)(?:\.env|\.openai|\.dev|backup|customer|credential|private[./]|secret|logs?\/|snapshot|dump|tokens?\.|local[./]|\.local|session[s]?\/)/i.test(p)
-      || /\.(?:local|private)\.|\.toml$|^release\/|\/meta\//i.test(p)) return false;
+      || /(?:^|[/.])(?:local|private|log|backup|api[-_]key)[./]|\.toml$|^release\/|\/meta\//i.test(p)) return false;
   return /^(?:app|backend|docs|experiences\/workstation|public|scripts|tools\/engineering|vendor|\.github\/workflows)\//.test(p)
     || /^(?:[\w-]+\.md|[\w-]+\.config\.(?:mjs|ts)|(?:package(-lock)?|tsconfig)\.json)$/.test(p);
 }

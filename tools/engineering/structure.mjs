@@ -13,7 +13,7 @@ function resolve(files, from, spec) {
   if (!spec.startsWith('.') && !spec.startsWith('@/')) return;
   const prefix = from.startsWith(ws) ? ws + 'src/' : '';
   const base = spec.startsWith('@/') ? prefix + spec.slice(2) : path.join(path.dirname(from), spec);
-  for (const suffix of ['', '.ts', '.tsx', '.js', '.mjs', '.json', '/index.ts', '/index.tsx', '/index.js']) {
+  for (const suffix of ['', '.ts', '.tsx', '.d.ts', '.js', '.mjs', '.json', '/index.ts', '/index.tsx', '/index.js']) {
     if (files.has(base + suffix)) return base + suffix;
   }
   const alternate = base.replace(/\.js$/, '.ts');
@@ -104,6 +104,13 @@ export function analyse(files) {
           bodies.get(digest).push(id);
         }
       }
+      if (ts.isBindingElement(n) && ts.isIdentifier(n.name) && ts.isArrayBindingPattern(n.parent)
+        && /^(useState|useReducer)$/.test(n.parent.parent.initializer?.expression?.getText(sf) ?? '')) {
+        const id = symbol(n);
+        states.push({id,file:p,name:idName(n),line:line(n)});
+        byDeclaration.set(n,id);
+        edge(scope,id,'binding',n);
+      }
       if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer &&
         ((!fn && !ts.isFunctionLike(n.initializer)) ||
           (ts.isCallExpression(n.initializer) && /^(useRef|useState|useReducer)$/.test(n.initializer.expression.getText(sf))))) {
@@ -128,7 +135,7 @@ export function analyse(files) {
         const target = resolve(files,p,spec.text);
         const clause = n.importClause ?? n;
         const items = clause.namedBindings?.elements ?? n.exportClause?.elements;
-        const types = clause.isTypeOnly || (!clause.name && items?.length && items.every(i => i.isTypeOnly));
+        const types = sf.isDeclarationFile || clause.isTypeOnly || (!clause.name && items?.length && items.every(i => i.isTypeOnly));
         if (target) {
           edge(p,target,dyn ? 'dynamic' : types ? 'type' : 'imports',n);
           if (suite(p) && !suite(target)) edge(p,target,'tests',n);

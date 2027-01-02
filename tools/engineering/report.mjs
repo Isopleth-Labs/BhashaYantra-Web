@@ -70,6 +70,12 @@ export function impact({graph,nodes,links},key) {
   const matches = nodes.filter(n => n.id === key || (n.kind === 'function' && n.label === key));
   if (!matches.length) throw new Error('Use an exact relative path, function name or node ID');
   const byId = new Map(nodes.map(n => [n.id,n]));
+  const reverse = new Map();
+  for (const e of links) {
+    if (!['imports','type','dynamic','invokes','rpc','postMessage','sql-call','tests'].includes(e.relation)) continue;
+    if (!reverse.has(e.target)) reverse.set(e.target,new Set());
+    reverse.get(e.target).add(e.source);
+  }
   return matches.map(n => {
     const file = n.source_file;
     const relevant = x => x === n.id || (n.kind === 'file' && byId.get(x)?.source_file === file);
@@ -81,6 +87,11 @@ export function impact({graph,nodes,links},key) {
       if (relevant(e.target) && !relevant(e.source)) incoming.add(e.relation+' '+e.source);
       if (relevant(e.source) && !relevant(e.target)) outgoing.add(e.relation+' '+e.target);
     }
-    return {commit:graph.commit,id:n.id,callers:[...incoming],downstream:[...outgoing],state:[...state],tests:[...tests]};
+    const affected = new Set([file]);
+    for (const p of affected) {
+      if (!suite(p)) for (const importer of reverse.get(p) ?? []) affected.add(importer);
+    }
+    const indirectTests = [...affected].filter(p => p && p !== file && suite(p) && !tests.has(p));
+    return {commit:graph.commit,id:n.id,callers:[...incoming],downstream:[...outgoing],state:[...state],tests:[...tests],indirectTests};
   });
 }

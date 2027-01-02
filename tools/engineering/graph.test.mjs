@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { approved, checkRecord, verifySnapshot } from './graph.mjs';
 import { analyse } from './structure.mjs';
+import { impact } from './report.mjs';
+import { graphify } from './graphify.mjs';
+import { fileURLToPath } from 'node:url';
 
 test('private, environment and unreviewed backend inputs stay out, including local config', () => {
   for (const file of ['.env.example', '.openai/hosting.json', 'app/.env.local', 'app/private/a.ts',
@@ -46,4 +49,35 @@ test('internal calls, awaits, shared state and tests resolve without retaining s
   assert.ok(res.links.some(e => e.relation === 'tests'));
   assert.equal(res.functions.find(f => f.name === 'run').awaits, 1);
   assert.ok(!JSON.stringify(res).includes('private-text'));
+});
+
+test('declaration references, React setters and indirect test dependencies are visible', () => {
+  const files = new Map([
+    ['vendor/index.d.ts','import {Thing} from "./thing";'],
+    ['vendor/thing.d.ts','export interface Thing {}'],
+    ['app/one.ts','export function useCount(){ const [n,setN]=useState(0); return () => setN(n+1) }'],
+    ['app/two.ts','import "./one";'],
+    ['app/test.test.ts','import "./two";']
+  ]);
+  const a = analyse(files);
+  assert.deepEqual(a.unresolved,[]);
+  assert.ok(a.links.some(e => e.relation === 'type' && e.target === 'vendor/thing.d.ts'));
+  for (const name of ['n','setN']) assert.ok(a.links.some(e => e.relation === 'state' && e.target.includes('#'+name+':')));
+  const nodes = [...files.keys()].map(id => ({id,kind:'file',source_file:id}));
+  const [result] = impact({graph:{},nodes,links:a.links},'app/one.ts');
+  assert.deepEqual(result.indirectTests, ['app/test.test.ts']);
+});
+
+test('Graphify keeps local functions and calls without raw IDs, literals or source text', () => {
+  const home = fileURLToPath(new URL('../../../graphify-local/',import.meta.url));
+  const result = graphify(new Map([['app/a.ts','function read(){return "sample-text"}\nfunction caller(){return read()}']]),home);
+  assert.ok(result.nodes.some(n => n.label === 'read'));
+  assert.ok(result.links.some(e => e.relation === 'ast_calls'));
+  assert.ok(!JSON.stringify(result).includes('sample-text'));
+  assert.ok(result.nodes.every(n => n.id.startsWith('app/a.ts#g:')));
+});
+
+test('sensitive filenames inside otherwise public directories are excluded', () => {
+  for (const p of ['app/.private/state.ts','app/api-key.ts','docs/access.log.md','app/accounts.backup.ts','scripts/deploy.private.mjs'])
+    assert.equal(approved(p),false,p);
 });
