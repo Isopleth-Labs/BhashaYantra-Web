@@ -337,7 +337,7 @@ describe("session changes with the installed Supabase SDK", () => {
   it.each(["unchanged", "rotated", "same-user login", "replacement before delivery", "tab-only fallback", "private peer",
     "private logout", "private SDK removal", "empty logout", "revision failure", "early deletion", "removal failure",
     "hidden private logout", "private fallback without revision", "covered private grant",
-    "covered private with successor", "covered private replaced"] as const)(
+    "covered private with successor", "covered private replaced", "covered private rotated", "covered private signed in again"] as const)(
     "delivers guarded logout to a peer tab (%s)", async scenario => {
     const peerWindow = new EventTarget();
     const channels = new Set<BroadcastChannel>();
@@ -419,17 +419,26 @@ describe("session changes with the installed Supabase SDK", () => {
         const rawKey = "bhashayantra:web:auth:" + key;
         const { getRawBrowserStorage } = await import("../browser-storage");
         const temporary = getRawBrowserStorage("session");
-        temporary.setItem(rawKey, JSON.stringify(surviving));
+        temporary.setItem(rawKey, JSON.stringify(scenario === "covered private rotated" || scenario === "covered private signed in again"
+          ? session(user, 3600, "temporary-original") : surviving));
         expect(peer.isStoredSession(original)).toBe(true);
         duringLogout = async () => {
           if (scenario === "covered private with successor") {
             expect((await origin.publishVerifiedSession(successor, true, origin.captureSessionRevision())).error).toBeNull();
           }
           if (scenario === "covered private replaced") temporary.setItem(rawKey, JSON.stringify(successor));
+          if (scenario === "covered private rotated" || scenario === "covered private signed in again") {
+            await origin.clearWorkstationSessionStorage(origin.captureSessionRevision());
+            expect((await peer.supabase!.auth.refreshSession()).data.session?.access_token).toBe(rotated.access_token);
+            expect(peer.isStoredSession(rotated)).toBe(true);
+            if (scenario === "covered private signed in again") {
+              expect((await peer.publishVerifiedSession(successor, false, peer.captureSessionRevision())).error).toBeNull();
+            }
+          }
         };
         expect(await peer.signOutCapturedSession(peer.captureSessionRevision())).toEqual({ error: null });
         const newShared = scenario === "covered private with successor";
-        const newPrivate = scenario === "covered private replaced";
+        const newPrivate = scenario === "covered private replaced" || scenario === "covered private signed in again";
         expect(shared.has(rawKey)).toBe(newShared);
         expect(temporary.getItem(rawKey) !== null).toBe(newPrivate);
         vi.resetModules();

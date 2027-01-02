@@ -162,6 +162,13 @@ async function grantId(stored: string | null) {
   return "legacy:" + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+// Prepare legacy grant identity outside the lock. Both logout slots use the
+// same comparison so rotation is never mistaken for a separate sign-in.
+async function matchGrant(snapshot: string | null) {
+  const id = await grantId(snapshot);
+  return (stored: string | null) => stored === snapshot || (id !== null && readStoredGrantId(stored) === id);
+}
+
 async function saveMainStorage(key: string, value: string) {
   const id = key === workstationStorageKey ? await grantId(authSessionStorage.getItem(key)) : null;
   return writeMainStorage(key, () => authSessionStorage.setItem(key, id
@@ -201,6 +208,7 @@ export async function clearWorkstationSessionStorage(
   if (!key) return;
   let removalFailed = false;
   let superseded = false;
+  const matchesPrivate = coveredPrivate === null ? null : await matchGrant(coveredPrivate);
   const remove = (store: Storage) => {
     const persisted = store.getItem(authKey(key)) !== null && !isStorageWritePending(store, authKey(key));
     for (const suffix of ["", "-code-verifier", "-user"]) {
@@ -213,9 +221,9 @@ export async function clearWorkstationSessionStorage(
     const kind = capturedStore ?? (isTabOnly(key) ? "session" : "local");
     // A remembered grant can mask an older private login in this document.
     // Retire that exact fallback even if a peer replaced the remembered grant.
-    if (kind === "local" && coveredPrivate !== null) {
+    if (kind === "local" && matchesPrivate) {
       const temporary = getRawBrowserStorage("session");
-      if (temporary.getItem(authKey(key)) === coveredPrivate) remove(temporary);
+      if (matchesPrivate(temporary.getItem(authKey(key)))) remove(temporary);
     }
     if (superseded) return false;
     remove(getRawBrowserStorage(kind));
@@ -289,13 +297,10 @@ export async function signOutCapturedSession(current: () => boolean) {
       // A transport failure cannot cancel local cleanup of the same grant.
       result = { error };
     }
-    const original = await grantId(snapshot);
+    const matchesOriginal = await matchGrant(snapshot);
     try {
-      await clearWorkstationSessionStorage(() => {
-        if (snapshot === null) return current();
-        const stored = store.getItem(key);
-        return stored === snapshot || (original !== null && readStoredGrantId(stored) === original);
-      }, kind, coveredPrivate);
+      await clearWorkstationSessionStorage(() => snapshot === null ? current() : matchesOriginal(store.getItem(key)),
+        kind, coveredPrivate);
     } catch (error) {
       if (!(error instanceof LogoutSupersededError)) throw error;
     }
