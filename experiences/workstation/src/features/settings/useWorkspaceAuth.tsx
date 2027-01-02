@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { requestChallenge, type ChallengeIntent } from "@/features/auth/turnstile";
 
-import { captureSessionRevision, consumeLocalSdkLogout, publishVerifiedSession, signOutCapturedSession, clearWorkstationSessionStorage, createOtpAuthClient, isStoredSession, isSupabaseConfigured, subscribeWorkstationLogout, supabase } from "@/data/supabase/client";
+import { captureSessionRevision, consumeLocalSdkLogout, publishVerifiedSession, SessionPersistenceError, signOutCapturedSession, clearWorkstationSessionStorage, createOtpAuthClient, isStoredSession, isSupabaseConfigured, subscribeWorkstationLogout, supabase } from "@/data/supabase/client";
 import { setAccountStorageScope } from "@/data/browser-storage";
 import {
   hasProductAccess,
@@ -66,6 +66,14 @@ function identityFromClaims(claims: AuthTokenClaims): WorkspaceIdentity {
   };
 }
 
+const locksUnavailable = "This browser cannot start a secure session. Use an updated browser with Web Locks over HTTPS.";
+const canPublishSession = () => typeof globalThis.navigator?.locks?.request === "function";
+function storageGuidance(remember: boolean) {
+  return remember
+    ? "This browser could not save your session. Free up browser storage or turn off Remember me before signing in again."
+    : "This browser could not clear the remembered session. Allow browser storage before signing in again.";
+}
+
 function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback;
 }
@@ -125,6 +133,11 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
   const captcha = useRef<AbortController | null>(null);
   const dispatched = useRef<{ action: number; publishing?: string } | null>(null);
   const getProof = useCallback(async (intent: ChallengeIntent, action: number) => {
+    if (!canPublishSession()) {
+      setLoading(false);
+      setMessage(locksUnavailable);
+      return null;
+    }
     const controller = new AbortController();
     captcha.current = controller;
     const proof = await requestChallenge(intent, controller.signal).catch(() => null);
@@ -450,6 +463,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
         () => action === actionGeneration.current && unchanged());
       published = !saved.error && saved.data.session?.access_token === data.session.access_token;
       if (action !== actionGeneration.current) return false;
+      if (saved.error instanceof SessionPersistenceError) throw new Error(storageGuidance(rememberSession));
       if (!published || !saved.data.session) throw new Error("Secure sign-in could not be completed.");
       const nextIdentity = await hydrateSession(saved.data.session, claims);
       if (action !== actionGeneration.current || !nextIdentity) return false;
@@ -460,7 +474,8 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     } catch (error) {
       if (action !== actionGeneration.current) return false;
       setLoading(false);
-      setMessage(errorMessage(error, "Secure sign-in could not be completed. Check your connection and try again."));
+      setMessage(error instanceof SessionPersistenceError ? storageGuidance(rememberSession)
+        : errorMessage(error, "Secure sign-in could not be completed. Check your connection and try again."));
       return false;
     } finally {
       if (dispatched.current?.action === action) dispatched.current = null;
@@ -613,6 +628,10 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     }
     const normalizedEmail = email.trim().toLowerCase();
     const normalizedToken = normalizeEmailOtp(token);
+    if (!canPublishSession()) {
+      setMessage(locksUnavailable);
+      return false;
+    }
     if (!isCompleteEmailOtp(normalizedToken)) {
       setMessage("Enter the complete 6-digit verification code.");
       return false;
@@ -620,6 +639,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     setLoading(true);
     setMessage("Checking your one-time code…");
     let sessionMutationStarted = false;
+    let passwordSaved = false;
     let sessionFromOtp: Session | null = null;
     let sessionAccepted = false;
     let publicationStarted = false;
@@ -632,12 +652,18 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       if (publicationStarted) await quarantineStaleOtpSession(sessionFromOtp);
       return false;
     };
-    const rejectSession = async (failureMessage: string) => {
+    const rejectSession = async (failureMessage: string, cause?: unknown) => {
       if (action !== actionGeneration.current) return false;
       automaticSessionSuppressed.current = true;
       closeVerifiedWorkspace();
       setLoading(false);
-      setMessage(failureMessage);
+      const storageFailure = cause instanceof SessionPersistenceError;
+      if (passwordSaved || storageFailure) setPendingEmailVerification(null);
+      const guidance = storageFailure ? storageGuidance(rememberSession) : failureMessage;
+      setMessage(passwordSaved
+        ? "Your new password was saved, but sign-in could not finish. " +
+          (storageFailure ? guidance + " " : "") + "Sign in with the new password."
+        : guidance);
       // Cleanup below is scoped to the isolated OTP session. Never sign out or
       // change the password of an unrelated browser/cross-tab account.
       return false;
@@ -701,8 +727,9 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       const sessionChangedMessage = "The session changed while verification was finishing. Sign in again to continue safely.";
       const sessionMatchesBeforeSave = await browserSessionUnchanged();
       if (action !== actionGeneration.current) return await staleResult();
-      if (!sessionMatchesBeforeSave) return await rejectSession(sessionChangedMessage);
+      if (!sessionMatchesBeforeSave || !unchanged()) return await rejectSession(sessionChangedMessage);
       if (pendingEmailVerification?.intent === "create" || pendingEmailVerification?.intent === "reset") {
+        if (!canPublishSession()) return await rejectSession(locksUnavailable);
         if (password.length < 8) {
           return await rejectSession("Enter a valid new password with at least 8 characters and try again.");
         }
@@ -711,6 +738,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
         if (passwordError) {
           return await rejectSession("The new password could not be saved. Request a fresh code and try again.");
         }
+        passwordSaved = true;
       }
       // A long password request may rotate the isolated client's token. Publish
       // its current, verified session, not stale credentials from the exchange.
@@ -740,7 +768,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
         rememberSession, () => action === actionGeneration.current && unchanged());
       if (action !== actionGeneration.current) return await staleResult();
       if (publicationError || !published.session || published.session.user.id !== readyClaims.sub) {
-        return await rejectSession("Secure session could not be created. Request a fresh code and try again.");
+        return await rejectSession("Secure session could not be created. Request a fresh code and try again.", publicationError);
       }
       sessionFromOtp = published.session;
       const nextIdentity = await hydrateSession(published.session);
@@ -757,7 +785,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       return true;
     } catch (error) {
       if (action !== actionGeneration.current) return sessionMutationStarted ? await staleResult() : false;
-      if (sessionMutationStarted) return await rejectSession("Secure verification could not be completed. Request a fresh code and try again.");
+      if (sessionMutationStarted) return await rejectSession("Secure verification could not be completed. Request a fresh code and try again.", error);
       setLoading(false);
       setMessage(errorMessage(error, "The verification service could not be reached. Check your connection and try again."));
       return false;

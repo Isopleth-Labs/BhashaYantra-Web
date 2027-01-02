@@ -62,6 +62,7 @@ vi.mock("react", () => ({
 vi.mock("react/jsx-runtime", () => ({ jsx: (_type: unknown, props: unknown) => ({ props }) }));
 vi.mock("@/data/supabase/client", () => ({
   isSupabaseConfigured: true,
+  SessionPersistenceError: class extends Error {},
   subscribeWorkstationLogout: (listener: NonNullable<typeof mocks.peerLogout>) => {
     mocks.peerLogout = listener;
     return () => { mocks.peerLogout = null; };
@@ -177,6 +178,7 @@ describe("browser authentication lifecycle", () => {
     mocks.challenge.mockReset().mockResolvedValue("synthetic-proof");
     vi.useFakeTimers();
     vi.stubGlobal("window", { setTimeout: globalThis.setTimeout });
+    vi.stubGlobal("navigator", { locks: { request: vi.fn() } });
     mocks.states.length = 0;
     mocks.stateCursor = 0;
     mocks.refs.length = 0;
@@ -218,6 +220,66 @@ describe("browser authentication lifecycle", () => {
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it("requires Web Locks before asking for a challenge or sending an email", async () => {
+    const auth = await mountController();
+    vi.stubGlobal("navigator", {});
+    expect(await auth.signIn(credentials)).toBe(false);
+    expect(await auth.requestPasswordReset(otpFields)).toBe(false);
+    expect(mocks.challenge).not.toHaveBeenCalled();
+    expect(mocks.invokeFunction).not.toHaveBeenCalled();
+    expect(mocks.signInWithPassword).not.toHaveBeenCalled();
+    expect((await renderController()).message).toContain("Web Locks");
+  });
+
+  it.each(["sign-in", "create", "reset"] as const)("requires Web Locks before consuming a %s code", async intent => {
+    const auth = await startChallenge(intent);
+    mocks.invokeFunction.mockClear();
+    vi.stubGlobal("navigator", { locks: {} });
+    expect(await auth.verifyEmailOtp({ ...otpFields, login: "123456" })).toBe(false);
+    expect(mocks.invokeFunction).not.toHaveBeenCalled();
+    expect(mocks.otpUpdateUser).not.toHaveBeenCalled();
+    expect((await renderController()).message).toContain("Web Locks");
+  });
+
+  it("rechecks Web Locks before a password mutation after code exchange", async () => {
+    const auth = await startChallenge("reset");
+    mocks.invokeFunction.mockImplementationOnce(async () => {
+      vi.stubGlobal("navigator", {});
+      return { data: { tokenHash: "synthetic-reference" } };
+    });
+    expect(await auth.verifyEmailOtp({ ...otpFields, login: "123456" })).toBe(false);
+    expect(mocks.otpVerifyOtp).toHaveBeenCalledOnce();
+    expect(mocks.otpUpdateUser).not.toHaveBeenCalled();
+    expect(mocks.otpSignOut).toHaveBeenCalledWith({ scope: "local" });
+    expect((await renderController()).message).toContain("Web Locks");
+  });
+
+  it.each(["password", "sign-in", "create", "reset"] as const)("explains failed remembered storage for %s", async intent => {
+    const auth = intent === "password" ? await mountController() : await startChallenge(intent);
+    const { SessionPersistenceError } = await import("@/data/supabase/client");
+    mocks.setSession.mockResolvedValueOnce({ data: { session: null }, error: new SessionPersistenceError() });
+    if (intent !== "password") mocks.invokeFunction.mockResolvedValueOnce({ data: { tokenHash: "synthetic-reference" } });
+    expect(await (intent === "password" ? auth.signIn(credentials)
+      : auth.verifyEmailOtp({ ...otpFields, login: "123456" }))).toBe(false);
+    const result = await renderController();
+    expect(result.message).toContain("turn off Remember me");
+    expect(result.message.includes("new password was saved")).toBe(intent === "create" || intent === "reset");
+    expect(result.message).not.toContain("fresh code");
+    expect(result.pendingEmailVerification).toBeNull();
+    expect(result.identity).toBeNull();
+    expect(mocks.signOut).not.toHaveBeenCalled();
+    expect(mocks.otpSignOut).toHaveBeenCalledWith({ scope: "local" });
+  });
+
+  it("reports a committed password change even when the following session request fails", async () => {
+    const auth = await startChallenge("reset");
+    mocks.invokeFunction.mockResolvedValueOnce({ data: { tokenHash: "synthetic-reference" } });
+    mocks.setSession.mockRejectedValueOnce(new Error("offline"));
+    expect(await auth.verifyEmailOtp({ ...otpFields, login: "123456" })).toBe(false);
+    expect((await renderController()).message).toContain("Sign in with the new password");
+    expect(mocks.otpUpdateUser).toHaveBeenCalledOnce();
   });
 
   it("passes the fresh password proof to Supabase Auth", async () => {

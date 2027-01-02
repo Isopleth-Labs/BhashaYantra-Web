@@ -56,7 +56,10 @@ export function isStorageWritePending(storage: Storage, key: string): boolean {
   return pendingStorageChanges.get(storage)?.(key) ?? false;
 }
 
-type SafeStorage = Storage & { tryPersistItem(key: string, value: string): boolean };
+type SafeStorage = Storage & {
+  tryPersistItem(key: string, value: string): boolean;
+  tryRemoveItem(key: string): boolean;
+};
 
 /** Failed writes shadow older persisted values; failed deletion stays deleted for this tab. */
 export function createSafeStorage(backing: Storage | null): SafeStorage {
@@ -101,6 +104,17 @@ export function createSafeStorage(backing: Storage | null): SafeStorage {
     removeItem(key) {
       changed.set(String(key), null);
       try { if (backing) { backing.removeItem(String(key)); changed.delete(String(key)); } } catch { storageUnavailable(); }
+    },
+    tryRemoveItem(key) {
+      try {
+        if (!backing) return false;
+        if (backing.getItem(key) !== null) {
+          backing.removeItem(key);
+          if (backing.getItem(key) !== null) return false;
+        }
+        changed.delete(String(key));
+        return true;
+      } catch { storageUnavailable(); return false; }
     },
     clear() { for (const key of keys()) this.removeItem(key); },
   };

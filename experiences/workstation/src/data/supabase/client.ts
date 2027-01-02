@@ -168,13 +168,25 @@ async function matchGrant(snapshot: string | null) {
   return (stored: string | null) => stored === snapshot || (id !== null && readStoredGrantId(stored) === id);
 }
 
+// Keep the SDK's retryable error classification so it cannot clear the old grant.
+export class SessionPersistenceError extends AuthRetryableFetchError {
+  constructor() { super("Shared session storage unavailable", 503); }
+}
+
 function storeGrant(key: string, value: string, remember: boolean) {
-  if (!remember) return authSessionStorage.setItem(key, value, false);
-  // A tab-only shadow of a shared grant would mask a peer's later logout.
-  if (!getRawBrowserStorage("local").tryPersistItem(authKey(key), value)) {
-    throw new AuthRetryableFetchError("Shared session storage unavailable", 503);
+  const local = getRawBrowserStorage("local");
+  const temporary = getRawBrowserStorage("session");
+  const slot = authKey(key);
+  if (!remember) {
+    // Never announce displacement or install a private grant if the previous
+    // remembered account would still win on reload. Check pending tombstones too.
+    if (!local.tryRemoveItem(slot)) throw new SessionPersistenceError();
+    temporary.setItem(slot, value);
+    return;
   }
-  getRawBrowserStorage("session").removeItem(authKey(key));
+  // A tab-only shadow of a shared grant would mask a peer's later logout.
+  if (!local.tryPersistItem(slot, value)) throw new SessionPersistenceError();
+  temporary.removeItem(slot);
 }
 
 async function saveMainStorage(key: string, value: string) {
@@ -323,7 +335,7 @@ export async function signOutCapturedSession(current: () => boolean) {
 // setSession awaits /user before saving and may remove storage on error. Give
 // this transaction a write-only adapter, so it can never erase another login.
 export async function publishVerifiedSession(session: Session, remember: boolean, current: () => boolean) {
-  if (!publicConfig || !workstationStorageKey || !current() || !globalThis.navigator?.locks) {
+  if (!publicConfig || !workstationStorageKey || !current() || typeof globalThis.navigator?.locks?.request !== "function") {
     throw new Error("Secure session publication unavailable");
   }
   // Suppress shared SIGNED_IN broadcasts for tab-only grants. If publication

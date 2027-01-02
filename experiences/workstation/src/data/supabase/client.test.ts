@@ -346,7 +346,7 @@ describe("session changes with the installed Supabase SDK", () => {
     "private logout", "private SDK removal", "empty logout", "revision failure", "early deletion", "removal failure",
     "hidden private logout", "private fallback without revision", "covered private grant",
     "covered private with successor", "covered private replaced", "covered private rotated", "covered private signed in again",
-    "failed shared refresh", "failed shared publication"] as const)(
+    "failed shared refresh", "failed shared publication", "failed displacement"] as const)(
     "delivers guarded logout to a peer tab (%s)", async scenario => {
     const peerWindow = new EventTarget();
     const channels = new Set<BroadcastChannel>();
@@ -378,7 +378,7 @@ describe("session changes with the installed Supabase SDK", () => {
         pending.push(Object.assign(new Event("storage"), { key, newValue }));
       },
       removeItem(key: string) {
-        if (scenario === "removal failure" && key.endsWith("-auth-token")) throw new Error("Read-only storage");
+        if ((scenario === "removal failure" || scenario === "failed displacement") && key.endsWith("-auth-token")) throw new Error("Read-only storage");
         const oldValue = shared.get(key);
         if (shared.delete(key)) pending.push(Object.assign(new Event("storage"), { key, oldValue, newValue: null }));
         if (scenario === "early deletion" && key.startsWith("bhashayantra:web:auth:sb-")) {
@@ -429,6 +429,19 @@ describe("session changes with the installed Supabase SDK", () => {
       if (scenario === "same-user login") expect((await peer.publishVerifiedSession(successor, true, peer.captureSessionRevision())).error).toBeNull();
     };
     try {
+      if (scenario === "failed displacement") {
+        await peer.supabase!.auth.getSession();
+        const current = peer.captureSessionRevision();
+        const result = await peer.publishVerifiedSession(successor, false, current);
+        expect(result.error).toBeInstanceOf(peer.SessionPersistenceError);
+        expect(current()).toBe(true);
+        expect(origin.isStoredSession(original)).toBe(true);
+        expect(peer.isStoredSession(original)).toBe(true);
+        const { getRawBrowserStorage } = await import("../browser-storage");
+        expect(getRawBrowserStorage("session").getItem("bhashayantra:web:auth:" + key)).toBeNull();
+        expect(pending.some(event => (event as StorageEvent).newValue?.startsWith("logout:"))).toBe(false);
+        return;
+      }
       if (scenario.startsWith("failed shared")) {
         expect((await peer.supabase!.auth.getSession()).data.session?.access_token).toBe(original.access_token);
         await new Promise(resolve => setTimeout(resolve, 0));
@@ -444,7 +457,7 @@ describe("session changes with the installed Supabase SDK", () => {
         expect(notified).toHaveBeenCalledTimes(1);
         expect(notified).toHaveBeenCalledWith(expect.any(Function), false);
         expect((await peer.supabase!.auth.getSession()).data.session).toBeNull();
-        expect(attempt.error).toBeTruthy();
+        expect(attempt.error).toBeInstanceOf(peer.SessionPersistenceError);
         return;
       }
       if (scenario.startsWith("covered private")) {
