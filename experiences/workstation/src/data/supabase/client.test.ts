@@ -285,7 +285,7 @@ describe("session changes with the installed Supabase SDK", () => {
     expect(broadcasts.filter(({ channel }) => channel === key).map(({ event }) => event)).toEqual(["SIGNED_IN"]);
   });
 
-  it.each(["unchanged", "rotated", "same-user login", "replacement before delivery", "tab-only fallback", "private peer"] as const)(
+  it.each(["unchanged", "rotated", "same-user login", "replacement before delivery", "tab-only fallback", "private peer", "private logout", "private SDK removal", "empty logout"] as const)(
     "delivers guarded logout to a peer tab (%s)", async scenario => {
     const peerWindow = new EventTarget();
     const pending: Event[] = [];
@@ -316,12 +316,13 @@ describe("session changes with the installed Supabase SDK", () => {
     const origin = await import("./client");
     const { authSessionStorage } = await import("./auth-session-storage");
     await origin.supabase!.auth.getSession();
-    authSessionStorage.setItem(key, JSON.stringify(original));
+    const privateLogout = scenario === "private logout" || scenario === "private SDK removal";
+    if (scenario !== "empty logout") authSessionStorage.setItem(key, JSON.stringify(original), !privateLogout);
     vi.resetModules();
     vi.stubGlobal("window", Object.assign(peerWindow, { localStorage }));
     const peer = await import("./client");
     const surviving = session({ ...user, id: "private-tab" }, 3600, "private-tab");
-    if (scenario === "tab-only fallback") {
+    if (scenario === "tab-only fallback" || privateLogout) {
       const { getRawBrowserStorage } = await import("../browser-storage");
       getRawBrowserStorage("session").setItem("bhashayantra:web:auth:" + key, JSON.stringify(surviving));
     }
@@ -332,7 +333,19 @@ describe("session changes with the installed Supabase SDK", () => {
       if (scenario === "same-user login") expect((await peer.publishVerifiedSession(successor, true, peer.captureSessionRevision())).error).toBeNull();
     };
     try {
-      expect((await peer.supabase!.auth.getSession()).data.session?.user.id).toBe(user.id);
+      if (privateLogout) {
+        expect((await peer.supabase!.auth.getSession()).data.session?.user.id).toBe(surviving.user.id);
+        const pendingSignIn = peer.captureSessionRevision();
+        if (scenario === "private SDK removal") expect(await origin.supabase!.auth.signOut({ scope: "local" })).toEqual({ error: null });
+        else expect(await origin.signOutCapturedSession(origin.captureSessionRevision())).toEqual({ error: null });
+        for (const event of pending) peerWindow.dispatchEvent(event);
+        expect(authSessionStorage.getItem(key)).toBeNull();
+        expect(peer.isStoredSession(surviving)).toBe(true);
+        expect(pendingSignIn()).toBe(true);
+        expect(notified).not.toHaveBeenCalled();
+        return;
+      }
+      expect((await peer.supabase!.auth.getSession()).data.session?.user.id).toBe(scenario === "empty logout" ? undefined : user.id);
       expect(await origin.signOutCapturedSession(origin.captureSessionRevision())).toEqual({ error: null });
       if (scenario === "same-user login") expect(JSON.parse(authSessionStorage.getItem(key)!).access_token).toBe(successor.access_token);
       else expect(authSessionStorage.getItem(key)).toBeNull();

@@ -23,9 +23,9 @@ const workstationStorageKey = publicConfig
 // The shared revision also catches a logout that leaves an already-empty slot.
 const revisionKey = "bhashayantra:web:auth:revision:" + workstationStorageKey;
 const logoutRevisionPrefix = "logout:";
-function commit(write: () => void, revision: "session" | "logout" | false = "session", afterWrite?: () => void) {
+function commit(write: () => "session" | "logout" | false, afterWrite?: () => void) {
   const update = () => {
-    write();
+    const revision = write();
     if (revision) getRawBrowserStorage("local").setItem(revisionKey,
       (revision === "logout" ? logoutRevisionPrefix : "") + crypto.randomUUID());
     afterWrite?.();
@@ -52,7 +52,7 @@ function captureSdkOwnership() {
 
 // A token-bearing SDK event can originate on another tab's channel. It
 // cannot select the displayed account independently of this tab's storage.
-export function isStoredSession(session: Session) {
+export function isStoredSession(session: Pick<Session, "access_token">) {
   const raw = workstationStorageKey && authSessionStorage.getItem(workstationStorageKey);
   if (!raw || !session.access_token) return false;
   try {
@@ -74,12 +74,14 @@ async function mainAuthOperation<R>(_name: string, _timeout: number, run: () => 
   }
 }
 
+// Decide under the lock, before removal. An empty slot still needs a
+// shared fence against pending sign-ins, but a private grant does not.
+function isTabOnly(key: string) {
+  return !authSessionStorage.hasRememberedSession(key) && authSessionStorage.getItem(key) !== null;
+}
+
 async function writeMainStorage(key: string, write: () => void, saving: boolean) {
   const operation = mainOperation;
-  // A private rotation changes only this tab's stored bytes. They fence its
-  // own pending work without invalidating another tab's sign-in challenge.
-  // The ownership check inside commit rejects a store switch while queued.
-  const sharedRevision = key === workstationStorageKey && (!saving || authSessionStorage.hasRememberedSession(key));
   await commit(() => {
     if (!operation?.current()) {
       // The SDK treats a retryable save error as a failed refresh without
@@ -87,8 +89,10 @@ async function writeMainStorage(key: string, write: () => void, saving: boolean)
       if (saving) throw new AuthRetryableFetchError("Refresh superseded by a session change", 409);
       throw new AuthRefreshDiscardedError();
     }
+    const shared = key === workstationStorageKey && !isTabOnly(key);
     write();
-  }, sharedRevision ? "session" : false, () => {
+    return shared ? "session" : false;
+  }, () => {
     // SDK cleanup removes the session and its metadata in separate steps.
     if (operation) operation.current = captureSdkOwnership();
   });
@@ -145,13 +149,16 @@ class LogoutSupersededError extends Error {
 }
 
 export function clearWorkstationSessionStorage(current: () => boolean) {
-  if (!workstationStorageKey) return;
+  const key = workstationStorageKey;
+  if (!key) return;
   return commit(() => {
     if (!current()) throw new LogoutSupersededError();
+    const privateSession = isTabOnly(key);
     for (const suffix of ["", "-code-verifier", "-user"]) {
-      authSessionStorage.removeItem(workstationStorageKey + suffix);
+      authSessionStorage.removeItem(key + suffix);
     }
-  }, "logout");
+    return privateSession ? false : "logout";
+  });
 }
 
 // The revision write is visible to other tabs only after the guarded clear.
@@ -241,7 +248,8 @@ export async function publishVerifiedSession(session: Session, remember: boolean
           authSessionStorage.setItem(slot, JSON.stringify({ ...next, workstationGrantId: crypto.randomUUID() }));
           // The new ID invalidates this tab's snapshot. Leave a queued shared
           // logout intact when this sign-in changes only private storage.
-        }, displacesShared ? "logout" : remember ? "session" : false),
+          return displacesShared ? "logout" : remember ? "session" : false;
+        }),
       },
     },
   });

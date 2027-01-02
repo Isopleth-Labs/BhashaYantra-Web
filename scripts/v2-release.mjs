@@ -171,10 +171,24 @@ export function validateRelease(root, manifest, pins, observed) {
     const file = 'functions/_shared/' + helper + '.ts';
     requireMatch(read(rollback, file).trim() && read(candidate, file) === read(rollback, file));
   }
-  const bindings = new Set([origin, captchaOrigin, supabaseOrigin, manifest.publishableKey]);
+  const bindings = new Set([supabaseOrigin, manifest.publishableKey]);
+  let foundOrigins = false;
   // Check decoded JS literals, including escaped and scheme-relative URLs.
   // Computed runtime URLs still rely on the pinned, self-only script CSP.
   function checkLiteral(node) {
+    // Vite emits __TURNSTILE_ORIGINS__ as one object. Both roles must
+    // agree even if another chunk also contains the approved literals.
+    if (ts.isObjectLiteralExpression(node)) {
+      const properties = node.properties.filter(ts.isPropertyAssignment);
+      const app = properties.find(p => p.name.text === 'app');
+      const captcha = properties.find(p => p.name.text === 'captcha');
+      if (app && captcha) {
+        requireMatch(node.properties.length === 2
+          && ts.isStringLiteralLike(app.initializer) && app.initializer.text === origin
+          && ts.isStringLiteralLike(captcha.initializer) && captcha.initializer.text === captchaOrigin);
+        foundOrigins = true;
+      }
+    }
     if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node)) {
       const value = node.text;
       bindings.delete(value);
@@ -185,7 +199,7 @@ export function validateRelease(root, manifest, pins, observed) {
     ts.forEachChild(node, checkLiteral);
   }
   for (const source of candidateSources) checkLiteral(source);
-  requireMatch(bindings.size === 0);
+  requireMatch(foundOrigins && bindings.size === 0);
   if (observed !== undefined) {
     requireMatch(['candidate', 'rollback'].includes(observed) && packageDigest(join(root, 'observed')) === pins[observed]);
   }

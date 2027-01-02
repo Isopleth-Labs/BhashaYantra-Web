@@ -60,13 +60,15 @@ test('paired V2 artifacts, independent settings, drift and restoration', async t
   const put = (dir, file, data) => writeFile(join(dir, file), typeof data === 'string' ? data : JSON.stringify(data));
   let settings;
   const chunkFile = 'app/assets/chunk.js';
+  const appSource = (app, captcha) => "import './chunk.js';const origins = "
+    + JSON.stringify({ app, captcha }) + ';' + JSON.stringify([supabaseOrigin, manifest.publishableKey]);
   const chunkSource = 'export const fixture = true;';
   for (const dir of [previous, next]) {
     const active = dir === next;
     const host = new URL(active ? manifest.captchaOrigin : origin).hostname;
     for (const sub of ['app/assets', 'app/.vite', 'functions/request-email-otp', 'functions/_shared']) await mkdir(join(dir, sub), { recursive: true });
     await put(dir, 'app/index.html', '<script src="/workstation/assets/app.js"></script>');
-    await put(dir, 'app/assets/app.js', "import './chunk.js';" + JSON.stringify([origin, manifest.captchaOrigin, supabaseOrigin, manifest.publishableKey]));
+    await put(dir, 'app/assets/app.js', appSource(origin, manifest.captchaOrigin));
     await put(dir, chunkFile, chunkSource);
     await put(dir, 'app/assets/style.css', 'body {}');
     await put(dir, 'app/.vite/manifest.json', {
@@ -96,6 +98,13 @@ test('paired V2 artifacts, independent settings, drift and restoration', async t
   await cp('backend/supabase/functions/_shared/turnstile.ts', join(next, 'functions/_shared/turnstile.ts'));
   const pins = { candidate: packageDigest(next), rollback: packageDigest(previous) };
   assert.equal(validateRelease(root, manifest, pins).activation, 'HOLD');
+  await put(next, 'app/assets/app.js', appSource(manifest.captchaOrigin, origin));
+  const swapped = { ...pins, candidate: packageDigest(next) };
+  await cp(next, join(root, 'observed'), { recursive: true });
+  assert.throws(() => validateRelease(root, manifest, swapped), /Incomplete or mismatched V2 release evidence/);
+  assert.throws(() => validateRelease(root, manifest, swapped, 'candidate'), /Incomplete or mismatched V2 release evidence/);
+  await rm(join(root, 'observed'), { recursive: true });
+  await put(next, 'app/assets/app.js', appSource(origin, manifest.captchaOrigin));
   const guard = 'functions/_shared/required-guard.ts';
   for (const dir of [previous, next]) await rm(join(dir, guard));
   const repin = () => ({ candidate: packageDigest(next), rollback: packageDigest(previous) });

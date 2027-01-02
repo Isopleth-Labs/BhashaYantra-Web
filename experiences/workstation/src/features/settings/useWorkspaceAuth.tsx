@@ -299,15 +299,20 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     let active = true;
     const trackedOtpActions = otpSessionActions.current;
     const startupNotification = notificationGeneration.current;
-    void supabase.auth.getSession().then(({ data }) => {
-      if (active && startupNotification === notificationGeneration.current && canHydrateAutomatically(data.session)) void hydrateSession(data.session);
-    }).catch(() => {
-      if (active && startupNotification === notificationGeneration.current && canHydrateAutomatically(null)) void hydrateSession(null);
-    });
+    // A startup refresh may report null after a private sign-in, which
+    // publishes no SIGNED_IN event on the main SDK channel.
+    const staleStartup = (session: Session | null) => !session && verifiedHydration.current !== null
+      && isStoredSession({ access_token: verifiedHydration.current.token });
+    const applyStartup = (session: Session | null) => {
+      if (active && startupNotification === notificationGeneration.current && !staleStartup(session)
+        && canHydrateAutomatically(session)) void hydrateSession(session);
+    };
+    void supabase.auth.getSession().then(({ data }) => applyStartup(data.session), () => applyStartup(null));
     const handleAuthChange = (event: AuthChangeEvent, session: Session | null, current = () => true, hasTabSession = false) => {
       // Private peers can broadcast SDK events on the project channel. A
       // foreign grant must not cancel a challenge or supersede a queued refresh.
       if (!active || (session && !isStoredSession(session))) return;
+      if (event === "INITIAL_SESSION" && staleStartup(session)) return;
       const notification = ++notificationGeneration.current;
       // The provider survives a form remount. A different remembered session
       // or logout supersedes both the frame and a dispatched request.
@@ -338,6 +343,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       const relevant = () => active && current() && notification === notificationGeneration.current;
       window.setTimeout(() => {
         if (!relevant() || !canHydrateAutomatically(session) || (session && !isStoredSession(session))) return;
+        if (event === "INITIAL_SESSION" && staleStartup(session)) return;
         void hydrateSession(session);
         // The shared logout clears the old account first. Never restore an
         // uncovered tab-only account without the normal claims verification.

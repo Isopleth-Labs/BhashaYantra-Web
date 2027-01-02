@@ -746,6 +746,30 @@ describe("browser authentication lifecycle", () => {
     expect(mocks.signOut).not.toHaveBeenCalled();
   });
 
+  it.each(["getSession", "INITIAL_SESSION", "queued INITIAL_SESSION"])(
+    "ignores late null from %s while a verified private sign-in is stored", async source => {
+      const startup = deferred<{ data: { session: null } }>();
+      if (source === "getSession") mocks.getSession.mockReturnValueOnce(startup.promise);
+      const auth = await mountController();
+      if (source === "queued INITIAL_SESSION") mocks.listener?.("INITIAL_SESSION", null);
+      // Private publication does not broadcast SIGNED_IN to the main client.
+      mocks.setSession.mockImplementationOnce(async () => {
+        mocks.currentSession = session;
+        return { data: { session }, error: null };
+      });
+      expect(await auth.signIn({ ...credentials, rememberSession: false })).toBe(true);
+      if (source === "getSession") startup.resolve({ data: { session: null } });
+      if (source === "INITIAL_SESSION") mocks.listener?.("INITIAL_SESSION", null);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.isStoredSession).toHaveBeenCalledWith({ access_token: session.access_token });
+      expect((await renderController()).identity?.userId).toBe("account-a");
+      expect(mocks.scope).toBe("account-a");
+      mocks.listener?.("SIGNED_OUT", null);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.scope).toBe("guest");
+    },
+  );
+
   it("does not restore a stale startup session after a newer auth notification", async () => {
     const startup = deferred<{ data: { session: typeof session | null } }>();
     mocks.getSession.mockReturnValueOnce(startup.promise);
