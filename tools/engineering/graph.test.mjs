@@ -166,6 +166,11 @@ test('appending a complete entry never launders edits to earlier evidence',()=>{
   const next='\n## Next\n'+['Reason','Modules','Dependencies','Before','After','Evidence','Risks','Rollback']
     .map(k=>'- '+k+' — detail').join('\n');
   checkHandoff(previous,previous+next);
+  const intro='# Engineering handoff\n\nAppend evidence per entry.\n';
+  checkHandoff('',intro+next);
+  assert.throws(()=>checkHandoff('',intro));
+  assert.throws(()=>checkHandoff('',intro+'\n## Bootstrap\n- Reason — incomplete\n'+next));
+  assert.throws(()=>checkHandoff(previous,previous+intro+next));
   assert.throws(()=>checkHandoff(previous,previous.trimEnd()+'x'+next));
   assert.throws(()=>checkHandoff(previous,previous));
   assert.throws(()=>checkHandoff(previous,previous+next+'\n## Incomplete'));

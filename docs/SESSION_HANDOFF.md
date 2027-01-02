@@ -36,3 +36,14 @@ Next change starts with [security invariants](SECURITY_INVARIANTS.md), [decision
 - Evidence — See the paired original-source measurements in ARCHITECTURE.md and the focused offline cases in graph.test.mjs. A second checkout exposed ambient module resolution through the TypeScript wrapper. Resolve directly to the verified compiler buffer. Independent architecture review remains separate.
 - Risks — Static evidence cannot prove timing. Trust the launcher, interpreter, native loader and private cache ACLs. No remote enforcement, service activation or application changes.
 - Rollback — Revert this tooling change as a unit. The legacy cache files remain intact. Use the matching older extractor or rebuild its local graph in a trusted environment.
+
+## PR 51 · First handoff range check
+
+- Reason — A full comparison with main starts before this file was created. The title and introduction caused a false failure despite complete entries.
+- Modules — Local publication.mjs handoff gate, graph tests and this record.
+- Dependencies — checkHandoff, CLI check range and the pre-workflow main baseline.
+- Before — Parent checks passed, but an initial file with an introduction failed the range check.
+- After — Only a new file may start with introductory text. Every heading still requires its own eight fields. Existing files must append new entries.
+- Evidence — Reproduced the main-range error and a failing fixture. Test the introduction alone, valid first entry, incomplete first entry followed by a complete neighbour and an invalid second preamble.
+- Risks — Structural validation cannot judge evidence quality. Keep manual review and advisory enforcement.
+- Rollback — Revert just this change if necessary and inspect initial ranges manually. No application or service action.

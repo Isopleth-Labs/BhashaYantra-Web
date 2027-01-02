@@ -21,7 +21,10 @@ export function checkRecord(text) {
 export function checkHandoff(before,after) {
   if (before===after || (before && !after.startsWith(before.trimEnd()+'\n'))) throw new Error('Append a new engineering entry');
   const addition=after.slice(before.trimEnd().length).trim();
-  if (!/^##[ \t]+\S/.test(addition)) throw new Error('Missing new engineering entry');
+  // A range beginning before the handoff file exists includes its title and
+  // instructions. Never allow that preamble to satisfy any entry's fields.
+  const heading=before ? /^##[ \t]+\S/ : /^##[ \t]+\S/m;
+  if (!heading.test(addition)) throw new Error('Missing new engineering entry');
   checkRecord(addition);
 }
 
