@@ -1,7 +1,7 @@
 import { getRawBrowserStorage } from "../browser-storage";
 
 const REMEMBER_SESSION_KEY = "bhashayantra:web:auth:remember-session";
-const authKey = (key: string) => `bhashayantra:web:auth:${key}`;
+export const authKey = (key: string) => `bhashayantra:web:auth:${key}`;
 
 function browserStorage(kind: "local" | "session") {
   return getRawBrowserStorage(kind);

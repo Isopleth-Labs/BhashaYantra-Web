@@ -386,14 +386,17 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     setLoading(false);
     setMessage(message);
     const unchanged = captureSessionRevision();
-    const current = () => action === actionGeneration.current && unchanged();
     try {
-      const result = await signOutCapturedSession(current, () => action === actionGeneration.current);
+      // A form edit owns feedback only. It cannot cancel grant revocation.
+      const result = await signOutCapturedSession(unchanged);
       if (result?.error) throw result.error;
-    } catch {
+    } catch (error) {
+      if (unchanged()) await Promise.resolve(clearWorkstationSessionStorage(unchanged)).catch(() => undefined);
       if (action !== actionGeneration.current) return;
-      if (unchanged()) await Promise.resolve(clearWorkstationSessionStorage(current)).catch(() => undefined);
-      if (action !== actionGeneration.current) return;
+      if (error instanceof Error && error.name === "LogoutStorageError") {
+        setMessage("Browser sign-out could not be confirmed. Close all Workstation tabs before continuing.");
+        return;
+      }
       setMessage("Local workspace signed out. Remote session revocation could not be confirmed.");
     }
   }, [closeVerifiedWorkspace]);

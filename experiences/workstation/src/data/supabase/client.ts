@@ -1,7 +1,7 @@
 import { AuthRefreshDiscardedError, AuthRetryableFetchError, createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 
-import { authSessionStorage, setRememberSessionPreference } from "@/data/supabase/auth-session-storage";
-import { getRawBrowserStorage } from "@/data/browser-storage";
+import { authKey, authSessionStorage, setRememberSessionPreference } from "@/data/supabase/auth-session-storage";
+import { getRawBrowserStorage, isStorageWritePending } from "@/data/browser-storage";
 import { isLocalMigrationPreview } from "@/application/browser-mode";
 import { validatePublicSupabaseConfig } from "@/domain/accounts/public-cloud-config";
 export { validatePublicSupabaseConfig } from "@/domain/accounts/public-cloud-config";
@@ -29,8 +29,13 @@ let privatePublication: { revision: string | null; grantId: string } | undefined
 function commit(write: () => "session" | "logout" | false, afterWrite?: () => void) {
   const update = () => {
     const revision = write();
-    if (revision) getRawBrowserStorage("local").setItem(revisionKey,
-      (revision === "logout" ? logoutRevisionPrefix : "") + crypto.randomUUID());
+    if (revision) {
+      const local = getRawBrowserStorage("local");
+      local.setItem(revisionKey, (revision === "logout" ? logoutRevisionPrefix : "") + crypto.randomUUID());
+      // A failed write is shadowed in this tab. Drop the stale marker so the
+      // actual shared credential deletion can independently notify peers.
+      if (revision === "logout" && isStorageWritePending(local, revisionKey)) local.removeItem(revisionKey);
+    }
     afterWrite?.();
   };
   if (globalThis.navigator?.locks) return navigator.locks.request(revisionKey, update);
@@ -187,17 +192,22 @@ class LogoutSupersededError extends Error {
   constructor() { super("Session changed during logout"); }
 }
 
-export function clearWorkstationSessionStorage(current: () => boolean) {
+export async function clearWorkstationSessionStorage(current: () => boolean) {
   const key = workstationStorageKey;
   if (!key) return;
-  return commit(() => {
+  let removalFailed = false;
+  await commit(() => {
     if (!current()) throw new LogoutSupersededError();
     const privateSession = isTabOnly(key);
+    const store = getRawBrowserStorage(privateSession ? "session" : "local");
+    const persisted = store.getItem(authKey(key)) !== null && !isStorageWritePending(store, authKey(key));
     for (const suffix of ["", "-code-verifier", "-user"]) {
       authSessionStorage.removeItem(key + suffix);
     }
+    removalFailed = persisted && isStorageWritePending(store, authKey(key));
     return privateSession ? false : "logout";
   });
+  if (removalFailed) throw Object.assign(new Error("Credential removal not persisted"), { name: "LogoutStorageError" });
 }
 
 // The revision write is visible to other tabs only after the guarded clear.
@@ -206,11 +216,22 @@ export function subscribeWorkstationLogout(onLogout: (current: () => boolean, ha
   const storageKey = workstationStorageKey;
   if (!storageKey) return () => {};
   const local = getRawBrowserStorage("local");
-  const listener = ({ key, newValue }: StorageEvent) => {
-    if (key !== revisionKey || !newValue?.startsWith(logoutRevisionPrefix)) return;
+  let notifiedWithoutMarker = false;
+  const listener = ({ key, oldValue, newValue }: StorageEvent) => {
+    const removed = newValue === null && oldValue != null;
+    if (key === authKey(storageKey)) {
+      notifiedWithoutMarker = false;
+      // If a prior marker is still visible, its replacement or deletion will
+      // follow. For a legacy login there may be no marker to remove.
+      if (!removed || local.getItem(revisionKey) !== null) return;
+      notifiedWithoutMarker = true;
+    } else if (key === revisionKey) {
+      if (removed ? notifiedWithoutMarker : !newValue?.startsWith(logoutRevisionPrefix)) return;
+    } else return;
+    const revision = newValue;
     const survivor = authSessionStorage.getItem(storageKey);
-    if (privatePublication?.revision === newValue && readStoredGrantId(survivor) === privatePublication.grantId) return;
-    const current = () => local.getItem(revisionKey) === newValue && !authSessionStorage.hasRememberedSession(storageKey)
+    if (privatePublication && privatePublication.revision === revision && readStoredGrantId(survivor) === privatePublication.grantId) return;
+    const current = () => local.getItem(revisionKey) === revision && !authSessionStorage.hasRememberedSession(storageKey)
       && authSessionStorage.getItem(storageKey) === survivor;
     if (current()) onLogout(current, survivor !== null);
   };
@@ -220,7 +241,7 @@ export function subscribeWorkstationLogout(onLogout: (current: () => boolean, ha
 
 // The SDK normally clears the shared slot *after* the remote logout. Bind
 // both the grant being revoked and the eventual deletion to this snapshot.
-export async function signOutCapturedSession(current: () => boolean, actionCurrent = () => true) {
+export async function signOutCapturedSession(current: () => boolean) {
   if (!publicConfig || !workstationStorageKey || !current()) return;
   const snapshot = authSessionStorage.getItem(workstationStorageKey);
   const storageKey = `bhashayantra-web-logout-${crypto.randomUUID()}`;
@@ -238,19 +259,24 @@ export async function signOutCapturedSession(current: () => boolean, actionCurre
     },
   });
   try {
-    const result = await scoped.auth.signOut({ scope: "local" });
+    let result;
+    try {
+      result = await scoped.auth.signOut({ scope: "local" });
+    } catch (error) {
+      // A transport failure cannot cancel local cleanup of the same grant.
+      result = { error };
+    }
     try {
       await clearWorkstationSessionStorage(current);
     } catch (error) {
       if (!(error instanceof LogoutSupersededError)) throw error;
-      if (!actionCurrent()) return result;
       const original = await grantId(snapshot);
       const key = workstationStorageKey;
       if (original) {
         // A refresh records its lineage before publishing. Read it at commit
         // time so even another rotation of this same grant can be cleared.
         try {
-          await clearWorkstationSessionStorage(() => actionCurrent() && readStoredGrantId(authSessionStorage.getItem(key)) === original);
+          await clearWorkstationSessionStorage(() => readStoredGrantId(authSessionStorage.getItem(key)) === original);
         } catch (error) {
           if (!(error instanceof LogoutSupersededError)) throw error;
         }

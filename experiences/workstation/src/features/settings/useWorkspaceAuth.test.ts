@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   setSession: vi.fn(),
   invokeFunction: vi.fn(),
   signOut: vi.fn(),
+  cleanupAllowed: vi.fn(),
   clearWorkstationSessionStorage: vi.fn(),
   setRememberSessionPreference: vi.fn(),
   setAccountStorageScope: vi.fn((userId: string | null) => { mocks.scope = userId ?? "guest"; }),
@@ -68,7 +69,11 @@ vi.mock("@/data/supabase/client", () => ({
   isStoredSession: mocks.isStoredSession,
   consumeLocalSdkLogout: mocks.consumeLocalSdkLogout,
   clearWorkstationSessionStorage: mocks.clearWorkstationSessionStorage,
-  signOutCapturedSession: () => mocks.signOut({ scope: "local" }),
+  signOutCapturedSession: async (current: () => boolean) => {
+    const result = await mocks.signOut({ scope: "local" });
+    mocks.cleanupAllowed(current());
+    return result;
+  },
   captureSessionRevision: () => {
     const original = mocks.currentSession;
     return () => original === mocks.currentSession;
@@ -960,6 +965,19 @@ describe("browser authentication lifecycle", () => {
     expect((await renderController()).identity).toBeNull();
   });
 
+  it("does not let a form edit cancel cleanup of the captured grant", async () => {
+    const auth = await mountController();
+    expect(await auth.signIn(credentials)).toBe(true);
+    const remote = deferred<{ error: null }>();
+    mocks.signOut.mockReturnValueOnce(remote.promise);
+    const pending = auth.signOut();
+    auth.clearEmailVerification();
+    remote.resolve({ error: null });
+    await pending;
+    expect(mocks.cleanupAllowed).toHaveBeenCalledWith(true);
+    expect(mocks.scope).toBe("guest");
+  });
+
   it("clears local identity and account scope when remote sign-out rejects", async () => {
     const auth = await mountController();
     expect(await auth.signIn(credentials)).toBe(true);
@@ -998,6 +1016,7 @@ describe("browser authentication lifecycle", () => {
     remote.resolve({ error: new Error("Synthetic remote revocation failure") });
     await signingOut;
 
+    expect(mocks.cleanupAllowed).toHaveBeenCalledWith(false);
     expect(mocks.clearWorkstationSessionStorage).not.toHaveBeenCalled();
     expect(mocks.scope).toBe("account-a");
   });

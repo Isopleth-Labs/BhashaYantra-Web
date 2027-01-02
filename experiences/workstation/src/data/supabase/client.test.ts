@@ -334,7 +334,8 @@ describe("session changes with the installed Supabase SDK", () => {
     expect(broadcasts.filter(({ channel }) => channel === key).map(({ event }) => event)).toEqual(["SIGNED_IN"]);
   });
 
-  it.each(["unchanged", "rotated", "same-user login", "replacement before delivery", "tab-only fallback", "private peer", "private logout", "private SDK removal", "empty logout"] as const)(
+  it.each(["unchanged", "rotated", "same-user login", "replacement before delivery", "tab-only fallback", "private peer",
+    "private logout", "private SDK removal", "empty logout", "revision failure", "early deletion", "removal failure"] as const)(
     "delivers guarded logout to a peer tab (%s)", async scenario => {
     const peerWindow = new EventTarget();
     const channels = new Set<BroadcastChannel>();
@@ -354,10 +355,18 @@ describe("session changes with the installed Supabase SDK", () => {
     const localStorage = {
       getItem: (key: string) => shared.get(key) ?? null,
       setItem(key: string, newValue: string) {
+        if ((scenario === "revision failure" || scenario === "early deletion") && newValue.startsWith("logout:")) throw new Error("Storage full");
         shared.set(key, newValue);
         pending.push(Object.assign(new Event("storage"), { key, newValue }));
       },
-      removeItem: (key: string) => { shared.delete(key); },
+      removeItem(key: string) {
+        if (scenario === "removal failure" && key.endsWith("-auth-token")) throw new Error("Read-only storage");
+        const oldValue = shared.get(key);
+        if (shared.delete(key)) pending.push(Object.assign(new Event("storage"), { key, oldValue, newValue: null }));
+        if (scenario === "early deletion" && key.startsWith("bhashayantra:web:auth:sb-")) {
+          for (const event of pending.splice(0)) peerWindow.dispatchEvent(event);
+        }
+      },
     };
     vi.stubGlobal("window", { localStorage, addEventListener() {}, removeEventListener() {} });
     const original = session(user, 3600, "original");
@@ -378,6 +387,7 @@ describe("session changes with the installed Supabase SDK", () => {
     const { authSessionStorage } = await import("./auth-session-storage");
     await origin.supabase!.auth.getSession();
     const privateLogout = scenario === "private logout" || scenario === "private SDK removal";
+    if (scenario === "revision failure" || scenario === "early deletion") localStorage.setItem("bhashayantra:web:auth:revision:" + key, "prior-login");
     if (scenario !== "empty logout") authSessionStorage.setItem(key, JSON.stringify(original), !privateLogout);
     vi.resetModules();
     vi.stubGlobal("window", Object.assign(peerWindow, { localStorage }));
@@ -420,6 +430,11 @@ describe("session changes with the installed Supabase SDK", () => {
         return;
       }
       expect((await peer.supabase!.auth.getSession()).data.session?.user.id).toBe(scenario === "empty logout" ? undefined : user.id);
+      if (scenario === "removal failure") {
+        await expect(origin.signOutCapturedSession(origin.captureSessionRevision())).rejects.toMatchObject({ name: "LogoutStorageError" });
+        expect(peer.isStoredSession(original)).toBe(true);
+        return;
+      }
       expect(await origin.signOutCapturedSession(origin.captureSessionRevision())).toEqual({ error: null });
       if (scenario === "same-user login") expect(JSON.parse(authSessionStorage.getItem(key)!).access_token).toBe(successor.access_token);
       else expect(authSessionStorage.getItem(key)).toBeNull();
