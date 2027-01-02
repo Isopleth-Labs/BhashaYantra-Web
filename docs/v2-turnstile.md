@@ -8,6 +8,15 @@ Use a protected V2 release environment. Supply `BHASHAYANTRA_AUTH_TARGET=v2`, th
 
 Independently verify the target Worker, Supabase project URL and publishable key, and the two managed widgets with their assigned roles and hostname. Set `BHASHAYANTRA_CAPTCHA_ORIGIN` to a separate canonical HTTPS origin reserved exclusively for challenges. Record exactly seven public fields in a JSON object with keys `target` (value `v2`), `origin`, `captchaOrigin`, `supabaseOrigin`, `publishableKey`, `authSiteKey` and `otpSiteKey`. Use neither secret key. Keep the manifest with the protected release record, separate from the Vite inputs. Never derive it from the current build inputs at build time. A change of project, origin or widget requires a new review. This detects configuration drift. A compromised build environment or incorrect provider settings still need independent controls.
 
+For the connected Workstation build, set all four public variables in the protected build shell. Each value must match the corresponding field in the independently approved manifest. Use public site keys only. Never put a widget secret or a privileged Supabase key in a `VITE_` variable.
+
+| Public build variable | Manifest field |
+| --- | --- |
+| `VITE_SUPABASE_URL` | `supabaseOrigin` |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | `publishableKey` |
+| `VITE_TURNSTILE_AUTH_SITE_KEY` | `authSiteKey` |
+| `VITE_TURNSTILE_OTP_SITE_KEY` | `otpSiteKey` |
+
 ## Isolated static origin
 
 Use an assets-only Cloudflare Workers site on the existing Free account. Reserve a fresh hostname with no application routes, cookies shared with the app, prior service workers, analytics, bindings or secrets. Do not serve these files under a path on the app host. Verify both origins, TLS and domain ownership before use. Disable preview aliases and redirects. Keep the challenge site out of the app package.
