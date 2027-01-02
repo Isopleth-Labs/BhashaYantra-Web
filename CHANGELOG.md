@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added a local, commit-bound Graphify workflow, source impact queries and engineering records. Application behavior and deployment configuration are unchanged.
+
 ## v2.0.0-rc.1 — prepared designation
 
 - Arena Fluid improves edit projection, word corrections and caret transitions across 25 language–script packs.
