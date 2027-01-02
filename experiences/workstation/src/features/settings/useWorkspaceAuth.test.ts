@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   listener: null as null | ((event: string, session: unknown) => void),
   peerLogout: null as null | ((current: () => boolean, hasTabSession?: boolean) => void),
   isStoredSession: vi.fn(() => true),
+  consumeLocalSdkLogout: vi.fn<() => (() => boolean) | undefined>(),
   currentSession: null as null | { access_token: string; user: { id: string } },
   otpCurrentSession: null as null | { access_token: string; refresh_token: string; user: { id: string } },
   scope: "guest" as string,
@@ -65,6 +66,7 @@ vi.mock("@/data/supabase/client", () => ({
     return () => { mocks.peerLogout = null; };
   },
   isStoredSession: mocks.isStoredSession,
+  consumeLocalSdkLogout: mocks.consumeLocalSdkLogout,
   clearWorkstationSessionStorage: mocks.clearWorkstationSessionStorage,
   signOutCapturedSession: () => mocks.signOut({ scope: "local" }),
   captureSessionRevision: () => {
@@ -178,6 +180,7 @@ describe("browser authentication lifecycle", () => {
     mocks.cleanup.length = 0;
     mocks.listener = null;
     mocks.peerLogout = null;
+    mocks.consumeLocalSdkLogout.mockReset().mockReturnValue(() => true);
     mocks.currentSession = null;
     mocks.otpCurrentSession = null;
     mocks.scope = "guest";
@@ -847,17 +850,19 @@ describe("browser authentication lifecycle", () => {
     expect(mocks.otpSignOut).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
   });
 
-  it("drops an issued OTP response after shared logout", async () => {
+  it.each([true, false])("cancels an issued OTP request only for shared logout (shared=%s)", async shared => {
     const auth = await mountController();
     const response = deferred<unknown>();
     mocks.invokeFunction.mockReturnValueOnce(response.promise);
     const attempt = auth.requestEmailOtp(otpFields);
     await flushMicrotasks();
     expect(mocks.invokeFunction).toHaveBeenCalledOnce();
+    mocks.consumeLocalSdkLogout.mockReturnValue(undefined);
     mocks.listener?.("SIGNED_OUT", null);
+    if (shared) mocks.peerLogout?.(() => true);
     response.resolve({ data: { challengeId: "old-challenge" }, error: null });
-    expect(await attempt).toBe(false);
-    expect((await renderController()).pendingEmailVerification).toBeNull();
+    expect(await attempt).toBe(!shared);
+    expect(Boolean((await renderController()).pendingEmailVerification)).toBe(!shared);
   });
 
   it.each([false, true])("closes the peer workspace only if its logout is still current (superseded: %s)", async superseded => {

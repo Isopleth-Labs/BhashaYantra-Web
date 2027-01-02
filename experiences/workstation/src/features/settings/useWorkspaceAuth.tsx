@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { requestChallenge, type ChallengeIntent } from "@/features/auth/turnstile";
 
-import { captureSessionRevision, publishVerifiedSession, signOutCapturedSession, clearWorkstationSessionStorage, createOtpAuthClient, isStoredSession, isSupabaseConfigured, subscribeWorkstationLogout, supabase } from "@/data/supabase/client";
+import { captureSessionRevision, consumeLocalSdkLogout, publishVerifiedSession, signOutCapturedSession, clearWorkstationSessionStorage, createOtpAuthClient, isStoredSession, isSupabaseConfigured, subscribeWorkstationLogout, supabase } from "@/data/supabase/client";
 import { setAccountStorageScope } from "@/data/browser-storage";
 import {
   hasProductAccess,
@@ -311,7 +311,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
     const handleAuthChange = (event: AuthChangeEvent, session: Session | null, current = () => true, hasTabSession = false) => {
       // Private peers can broadcast SDK events on the project channel. A
       // foreign grant must not cancel a challenge or supersede a queued refresh.
-      if (!active || (session && !isStoredSession(session))) return;
+      if (!active || !current() || (session && !isStoredSession(session))) return;
       if (event === "INITIAL_SESSION" && staleStartup(session)) return;
       const notification = ++notificationGeneration.current;
       // The provider survives a form remount. A different remembered session
@@ -354,7 +354,12 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
         }
       }, 0);
     };
-    const { data: listener } = supabase.auth.onAuthStateChange(handleAuthChange);
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT") {
+        const current = consumeLocalSdkLogout();
+        if (current) handleAuthChange(event, session, current);
+      } else handleAuthChange(event, session);
+    });
     const unsubscribeLogout = subscribeWorkstationLogout((current, hasTabSession) =>
       handleAuthChange("SIGNED_OUT", null, current, hasTabSession));
     return () => {

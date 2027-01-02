@@ -173,10 +173,14 @@ describe("session changes with the installed Supabase SDK", () => {
     } });
     const successor = session({ ...user, id: "successor" }, 3600, "successor");
     const rotated = session(user, 3600, "rotated");
+    const refreshedSuccessor = session(successor.user, 7200, "successor-rotated");
     let respondToRefresh!: (result: Response) => void;
-    const fetch = vi.fn((url: string) => {
+    const fetch = vi.fn((url: string, init?: RequestInit) => {
       if (url.endsWith("/user")) return Promise.resolve(Response.json(successor.user));
       if (url.endsWith("/token?grant_type=refresh_token")) {
+        if (JSON.parse(String(init?.body)).refresh_token === successor.refresh_token) {
+          return Promise.resolve(Response.json(refreshedSuccessor));
+        }
         return new Promise<Response>(resolve => { respondToRefresh = resolve; });
       }
       throw new Error("Unexpected auth request");
@@ -195,15 +199,20 @@ describe("session changes with the installed Supabase SDK", () => {
       : Response.json({ code: "refresh_token_not_found", msg: "Fixture expired" }, { status: 400 }));
     await vi.waitFor(() => expect(pendingWrites).toHaveLength(2));
     const concurrent = supabase!.auth.getSession();
+    const queuedRefresh = supabase!.auth.refreshSession();
     pendingWrites.shift()!();
     expect((await publication).error).toBeNull();
+    pendingWrites.shift()!();
+    expect((await concurrent).data.session?.user.id).toBe(successor.user.id);
+    expect(JSON.parse(authSessionStorage.getItem(key)!)).toMatchObject({ user: successor.user });
+    expect(broadcasts.filter(({ event }) => event === "TOKEN_REFRESHED" || event === "SIGNED_OUT")).toEqual([]);
+    await vi.waitFor(() => expect(pendingWrites).toHaveLength(1));
     pendingWrites.shift()!();
     const result = await outcome;
     expect(result.error).toMatchObject({ message: expect.stringMatching(/superseded|discarded/i) });
     expect(result.data.session).toBeNull();
-    expect(JSON.parse(authSessionStorage.getItem(key)!)).toMatchObject({ user: successor.user });
-    expect(broadcasts.filter(({ event }) => event === "TOKEN_REFRESHED" || event === "SIGNED_OUT")).toEqual([]);
-    expect((await concurrent).data.session?.user.id).toBe(successor.user.id);
+    expect((await queuedRefresh).data.session?.access_token).toBe(refreshedSuccessor.access_token);
+    expect(JSON.parse(authSessionStorage.getItem(key)!).access_token).toBe(refreshedSuccessor.access_token);
   });
 
   it.each([false, true])("fences an in-flight tab-only refresh by its own slot (peer remembers: %s)", async remember => {
@@ -288,6 +297,18 @@ describe("session changes with the installed Supabase SDK", () => {
   it.each(["unchanged", "rotated", "same-user login", "replacement before delivery", "tab-only fallback", "private peer", "private logout", "private SDK removal", "empty logout"] as const)(
     "delivers guarded logout to a peer tab (%s)", async scenario => {
     const peerWindow = new EventTarget();
+    const channels = new Set<BroadcastChannel>();
+    vi.stubGlobal("BroadcastChannel", class extends EventTarget {
+      constructor(readonly name: string) { super(); channels.add(this as unknown as BroadcastChannel); }
+      postMessage(data: unknown) {
+        for (const peer of channels) {
+          if (peer !== (this as unknown as BroadcastChannel) && peer.name === this.name) {
+            peer.dispatchEvent(new MessageEvent("message", { data }));
+          }
+        }
+      }
+      close() { channels.delete(this as unknown as BroadcastChannel); }
+    });
     const pending: Event[] = [];
     const shared = new Map<string, string>();
     const localStorage = {
@@ -336,6 +357,13 @@ describe("session changes with the installed Supabase SDK", () => {
       if (privateLogout) {
         expect((await peer.supabase!.auth.getSession()).data.session?.user.id).toBe(surviving.user.id);
         const pendingSignIn = peer.captureSessionRevision();
+        const received = vi.fn();
+        const accepted = vi.fn();
+        const { data: { subscription } } = peer.supabase!.auth.onAuthStateChange(event => {
+          if (event !== "SIGNED_OUT") return;
+          received();
+          if (peer.consumeLocalSdkLogout()) accepted();
+        });
         if (scenario === "private SDK removal") expect(await origin.supabase!.auth.signOut({ scope: "local" })).toEqual({ error: null });
         else expect(await origin.signOutCapturedSession(origin.captureSessionRevision())).toEqual({ error: null });
         for (const event of pending) peerWindow.dispatchEvent(event);
@@ -343,6 +371,9 @@ describe("session changes with the installed Supabase SDK", () => {
         expect(peer.isStoredSession(surviving)).toBe(true);
         expect(pendingSignIn()).toBe(true);
         expect(notified).not.toHaveBeenCalled();
+        expect(received).toHaveBeenCalledTimes(scenario === "private SDK removal" ? 1 : 0);
+        expect(accepted).not.toHaveBeenCalled();
+        subscription.unsubscribe();
         return;
       }
       expect((await peer.supabase!.auth.getSession()).data.session?.user.id).toBe(scenario === "empty logout" ? undefined : user.id);

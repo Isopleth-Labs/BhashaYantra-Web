@@ -62,9 +62,40 @@ export function isStoredSession(session: Pick<Session, "access_token">) {
   }
 }
 
-// Scope the ownership snapshot to the main SDK's auth operation. This SDK
-// lock is local to the client; only commit() takes the cross-tab Web Lock.
-let mainOperation: { current: () => boolean } | undefined;
+type Ownership = () => boolean;
+type SessionRead = { stored: string | null; current: Ownership };
+let mainOperation: { current: Ownership; read?: SessionRead } | undefined;
+let sdkLogout: Ownership | undefined;
+
+// SIGNED_OUT has no token and the SDK also relays peer broadcasts. Only a
+// local removal can authorize this path; shared removals have a storage notice.
+export function consumeLocalSdkLogout() {
+  const current = sdkLogout;
+  sdkLogout = undefined;
+  return current?.() ? current : undefined;
+}
+
+function readMainStorage(key: string) {
+  const stored = authSessionStorage.getItem(key);
+  if (mainOperation && key === workstationStorageKey) {
+    mainOperation.read = { stored, current: captureSdkOwnership() };
+  }
+  return stored;
+}
+
+function mainFetch(input: RequestInfo | URL, init?: RequestInit) {
+  // The SDK drains queued calls under one custom lock callback. Each refresh
+  // reads its slot before sending the request, even when the lock is reused.
+  if (mainOperation && String(input) === supabaseUrl + "/auth/v1/token?grant_type=refresh_token") {
+    const read = mainOperation.read;
+    const token = typeof init?.body === "string" && JSON.parse(init.body)?.refresh_token;
+    if (!read?.stored || !token || JSON.parse(read.stored)?.refresh_token !== token || !read.current()) {
+      throw new AuthRetryableFetchError("Refresh superseded by a session change", 409);
+    }
+    mainOperation.current = read.current;
+  }
+  return fetch(input, init);
+}
 async function mainAuthOperation<R>(_name: string, _timeout: number, run: () => Promise<R>) {
   mainOperation = { current: captureSdkOwnership() };
   try {
@@ -91,10 +122,11 @@ async function writeMainStorage(key: string, write: () => void, saving: boolean)
     }
     const shared = key === workstationStorageKey && !isTabOnly(key);
     write();
-    return shared ? "session" : false;
+    return shared ? saving ? "session" : "logout" : false;
   }, () => {
     // SDK cleanup removes the session and its metadata in separate steps.
     if (operation) operation.current = captureSdkOwnership();
+    if (key === workstationStorageKey && !saving) sdkLogout = captureSessionRevision();
   });
 }
 
@@ -128,10 +160,11 @@ async function saveMainStorage(key: string, value: string) {
 
 export const supabase: SupabaseClient | null = publicConfig && workstationStorageKey
   ? createClient(publicConfig.url, publicConfig.publishableKey, {
+      global: { fetch: mainFetch },
       auth: {
         persistSession: true,
         storage: {
-          getItem: authSessionStorage.getItem,
+          getItem: readMainStorage,
           setItem: saveMainStorage,
           removeItem: key => writeMainStorage(key, () => authSessionStorage.removeItem(key), false),
         },
