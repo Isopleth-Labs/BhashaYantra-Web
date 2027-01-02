@@ -429,21 +429,41 @@ describe("session changes with the installed Supabase SDK", () => {
     expect(broadcasts.filter(({ channel }) => channel === key).map(({ event }) => event)).toEqual(["SIGNED_IN"]);
   });
 
+  it("does not hide a fresh untagged QA login after a failed deletion", async () => {
+    const { authSessionStorage } = await import("./auth-session-storage");
+    const storage = window.localStorage;
+    const slot = "sb-127-auth-token";
+    authSessionStorage.setItem(slot, JSON.stringify(session(user, 3600, "previous")), true);
+    const remove = vi.spyOn(storage, "removeItem").mockImplementation(() => { throw new Error("blocked"); });
+    const write = vi.spyOn(storage, "setItem").mockImplementationOnce(() => { throw new Error("blocked"); });
+    authSessionStorage.removeItem(slot);
+    expect(authSessionStorage.getItem(slot)).toBeNull();
+    remove.mockRestore();
+    write.mockRestore();
+    const fresh = JSON.stringify(session(user, 3600, "fresh"));
+    authSessionStorage.setItem(slot, fresh, true);
+    expect(authSessionStorage.getItem(slot)).toBe(fresh);
+  });
+
   it.each(["unchanged", "rotated", "same-user login", "replacement before delivery", "tab-only fallback", "private peer",
     "private logout", "private SDK removal", "empty logout", "revision failure", "early deletion", "removal failure",
     "hidden private logout", "private fallback without revision", "covered private grant",
     "covered private with successor", "covered private replaced", "covered private rotated", "covered private signed in again",
     "failed shared refresh", "failed shared publication", "failed displacement", "delete blocked on reload",
-    "credential read-only", "legacy credential read-only"] as const)(
+    "credential read-only", "legacy credential read-only", "removal failure replacement"] as const)(
     "delivers guarded logout to a peer tab (%s)", async scenario => {
     const peerWindow = new EventTarget();
     const channels = new Set<BroadcastChannel>();
+    const delayed: Array<() => void> = [];
     vi.stubGlobal("BroadcastChannel", class extends EventTarget {
       constructor(readonly name: string) { super(); channels.add(this as unknown as BroadcastChannel); }
       postMessage(data: unknown) {
         for (const peer of channels) {
           if (peer !== (this as unknown as BroadcastChannel) && peer.name === this.name) {
-            peer.dispatchEvent(new MessageEvent("message", { data }));
+            if (this.name.endsWith(":retired")) {
+              expect(data).toMatch(/^legacy:[0-9a-f]{64}$/u);
+              delayed.push(() => peer.dispatchEvent(new MessageEvent("message", { data })));
+            } else peer.dispatchEvent(new MessageEvent("message", { data }));
           }
         }
       }
@@ -456,7 +476,7 @@ describe("session changes with the installed Supabase SDK", () => {
     const localStorage = {
       getItem: (key: string) => shared.get(key) ?? null,
       setItem(key: string, newValue: string) {
-        if (rejectCredential && scenario === "removal failure") throw new Error("All writes denied");
+        if (rejectCredential && scenario.startsWith("removal failure")) throw new Error("All writes denied");
         if (rejectCredential && key.startsWith("bhashayantra:web:auth:sb-") && key.endsWith("-auth-token")) {
           rejectedWrites++;
           throw new Error("Storage full");
@@ -467,7 +487,7 @@ describe("session changes with the installed Supabase SDK", () => {
         pending.push(Object.assign(new Event("storage"), { key, newValue }));
       },
       removeItem(key: string) {
-        if ((scenario.endsWith("credential read-only") || ["removal failure", "failed displacement", "delete blocked on reload"].includes(scenario))
+        if ((scenario.endsWith("credential read-only") || scenario.startsWith("removal failure") || ["failed displacement", "delete blocked on reload"].includes(scenario))
           && key.endsWith("-auth-token")) throw new Error("Read-only storage");
         const oldValue = shared.get(key);
         if (shared.delete(key)) pending.push(Object.assign(new Event("storage"), { key, oldValue, newValue: null }));
@@ -656,10 +676,22 @@ describe("session changes with the installed Supabase SDK", () => {
         } finally { await reload.supabase!.auth.dispose(); }
         return;
       }
-      if (scenario === "removal failure") {
+      if (scenario.startsWith("removal failure")) {
         rejectCredential = true;
         await expect(origin.signOutCapturedSession(origin.captureSessionRevision())).rejects.toMatchObject({ name: "LogoutStorageError" });
-        expect(peer.isStoredSession(original)).toBe(true);
+        await vi.waitFor(() => expect(delayed).toHaveLength(1));
+        if (scenario === "removal failure") {
+          delayed[0]();
+          await vi.waitFor(() => expect(notified).toHaveBeenCalledOnce());
+          expect(peer.isStoredSession(original)).toBe(false);
+          expect(notified.mock.calls[0][0]()).toBe(true);
+        } else {
+          shared.set("bhashayantra:web:auth:" + key, JSON.stringify({ ...successor, workstationGrantId: crypto.randomUUID() }));
+          delayed[0]();
+          await Promise.resolve();
+          expect(notified).not.toHaveBeenCalled();
+          expect(peer.isStoredSession(successor)).toBe(true);
+        }
         return;
       }
       if (scenario === "delete blocked on reload") {

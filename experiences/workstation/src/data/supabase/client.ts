@@ -1,7 +1,7 @@
 import { AuthRefreshDiscardedError, AuthRetryableFetchError, createClient, isAuthSessionMissingError, type Session, type SupabaseClient } from "@supabase/supabase-js";
 
-import { authKey, authSessionStorage, eraseAuthItem, setRememberSessionPreference } from "@/data/supabase/auth-session-storage";
-import { getRawBrowserStorage } from "@/data/browser-storage";
+import { authKey, authSessionStorage, eraseAuthItem, retirementId, setRememberSessionPreference } from "@/data/supabase/auth-session-storage";
+import { getRawBrowserStorage, isStorageWritePending } from "@/data/browser-storage";
 import { isLocalMigrationPreview } from "@/application/browser-mode";
 import { validatePublicSupabaseConfig } from "@/domain/accounts/public-cloud-config";
 export { validatePublicSupabaseConfig } from "@/domain/accounts/public-cloud-config";
@@ -34,6 +34,13 @@ function commit(write: () => "session" | "logout" | false, afterWrite?: () => vo
       const marker = (revision === "logout" ? logoutRevisionPrefix : "") + crypto.randomUUID();
       // If publication fails, the shared deletion must still notify peers.
       if (!local.tryPersistItem(revisionKey, marker) && revision === "logout") local.removeItem(revisionKey);
+      if (revision === "logout" && workstationStorageKey) {
+        const slot = authKey(workstationStorageKey);
+        const raw = local.getItem(slot);
+        if (raw && isStorageWritePending(local, slot + ":retired") && !authSessionStorage.hasRememberedSession(workstationStorageKey)) {
+          void signalRetirement(raw);
+        }
+      }
     }
     afterWrite?.();
   };
@@ -146,12 +153,8 @@ async function writeMainStorage(key: string, write: () => void, saving: boolean)
 // independent of the account ID. Legacy sessions derive an ID from the
 // exact stored grant so logout and the first refresh can agree on it.
 function readStoredGrantId(stored: string | null) {
-  try {
-    const id: unknown = stored && JSON.parse(stored)?.workstationGrantId;
-    return typeof id === "string" && id ? id : null;
-  } catch {
-    return null;
-  }
+  const id = stored && retirementId(stored);
+  return id && id !== "legacy" ? id : null;
 }
 
 async function grantId(stored: string | null) {
@@ -288,6 +291,23 @@ export async function clearWorkstationSessionStorage(
   if (superseded) throw new LogoutSupersededError();
 }
 
+// A profile denying every write cannot deliver storage events. Notify open
+// peers only about this grant, never broadcast credentials or a blanket logout.
+function retirementChannel() {
+  try { return new BroadcastChannel(revisionKey + ":retired"); }
+  catch { return null; }
+}
+
+async function signalRetirement(raw: string) {
+  const channel = retirementChannel();
+  if (!channel) return;
+  try {
+    const id = await grantId(raw);
+    if (id) channel.postMessage(id);
+  } catch { /* The initiating tab still reports unconfirmed sign-out. */ }
+  finally { channel.close(); }
+}
+
 // The revision write is visible to other tabs only after the guarded clear.
 // Ignore replacements, but reconcile a private session uncovered by the clear.
 export function subscribeWorkstationLogout(onLogout: (current: () => boolean, hasTabSession: boolean) => void) {
@@ -315,8 +335,27 @@ export function subscribeWorkstationLogout(onLogout: (current: () => boolean, ha
       && authSessionStorage.getItem(storageKey) === survivor;
     if (current()) onLogout(current, survivor !== null);
   };
+  const channel = retirementChannel();
+  let active = true;
+  const receive = ({ data }: MessageEvent<unknown>) => {
+    const slot = authKey(storageKey);
+    const raw = local.getItem(slot);
+    if (!raw || typeof data !== "string" || !data) return;
+    void grantId(raw).then(id => {
+      const latest = local.getItem(slot);
+      if (!active || !latest || id !== data || (latest !== raw && readStoredGrantId(latest) !== id)) return;
+      local.setItem(slot + ":retired", retirementId(latest));
+      const current = captureSessionRevision();
+      onLogout(current, authSessionStorage.getItem(storageKey) !== null);
+    }).catch(() => { /* A failed identity check must not sign out a replacement. */ });
+  };
+  channel?.addEventListener("message", receive);
   window.addEventListener("storage", listener);
-  return () => window.removeEventListener("storage", listener);
+  return () => {
+    active = false;
+    channel?.close();
+    window.removeEventListener("storage", listener);
+  };
 }
 
 // The SDK normally clears the shared slot *after* the remote logout. Bind

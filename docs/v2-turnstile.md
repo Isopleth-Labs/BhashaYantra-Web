@@ -67,6 +67,10 @@ An independent operator reviews both complete file inventories and pins each `pa
 
 ## Acceptance and rollback
 
+Treat an offline match as an inventory check. It does not execute `worker.mjs` or prove that it serves `policies.json`. Before approving either digest, exercise that exact Worker in an isolated preview and compare the returned Workstation CSP with its reviewed policy. Repeat the comparison on restricted hosted read-back. A missing or mismatched response blocks activation.
+
+Test remembered logout with two active tabs. If the browser refuses deletion, overwrite and marker persistence, the fallback signals only the matching grant to listening tabs over BroadcastChannel. This cannot cover closed or unreachable tabs or guarantee erasure on reload. Treat a storage warning as incomplete logout, keep the profile private and confirm removal after restoring writable storage.
+
 **Drain old clients before either transition.** Restrict V2 and have every QA operator close all Workstation tabs and installed app windows on every profile, including background and suspended documents. Record confirmation for each client. Earlier builds and this build use different logout signals. Publishing assets alone cannot upgrade open documents. If a client cannot be accounted for, keep access restricted.
 
 After either transition, reopen from the V2 origin and match the loaded entry and Workstation bundle hashes to the selected package. Sign in once with **Remember me** on. Open a second fresh tab in the same browser profile and confirm it restores that same remembered session without signing in again. Sign out locally in the first tab. Require both tabs to close the verified workspace and stay signed out after reload.

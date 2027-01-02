@@ -18,7 +18,7 @@ export function setRememberSessionPreference(remember: boolean) {
 
 // Only a generated grant identifier may enter a retirement marker. Sessions
 // from before this format have no ID. Every new sign-in gets a fresh UUID.
-function retirementId(raw: string) {
+export function retirementId(raw: string) {
   try {
     const id: unknown = JSON.parse(raw)?.workstationGrantId;
     if (typeof id === "string" && /^(?:[0-9a-f-]{36}|legacy:[0-9a-f]{64})$/u.test(id)) return id;
@@ -65,13 +65,15 @@ export const authSessionStorage = {
   setItem(key: string, value: string, remember = shouldRememberSession()) {
     const persistent = browserStorage("local");
     const temporary = browserStorage("session");
-    if (remember) {
-      persistent.setItem(authKey(key), value);
-      temporary.removeItem(authKey(key));
-      return;
+    const target = remember ? persistent : temporary;
+    const slot = authKey(key);
+    target.setItem(slot, value);
+    // The loopback QA SDK has no grant IDs. Only a durable replacement can
+    // retire its generic marker without uncovering the old value on reload.
+    if (!isStorageWritePending(target, slot) && target.getItem(slot + ":retired") === "legacy") {
+      target.removeItem(slot + ":retired");
     }
-    temporary.setItem(authKey(key), value);
-    persistent.removeItem(authKey(key));
+    (remember ? temporary : persistent).removeItem(slot);
   },
   removeItem(key: string) {
     eraseAuthItem(browserStorage("local"), key);
