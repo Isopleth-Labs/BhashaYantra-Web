@@ -19,19 +19,21 @@ Publicly served content and the hosted account interface retain separate caching
 
 Read [decisions](DECISIONS.md), [security invariants](SECURITY_INVARIANTS.md), [regressions](REGRESSION_REGISTRY.md) and [handoff](SESSION_HANDOFF.md) together. The existing [V2 guide](v2-turnstile.md) owns activation and rollback requirements.
 
-Use [Graphify](https://github.com/Graphify-Labs/graphify) through its local AST extractor. Install the two existing npm lockfiles following the README. Use a trusted sibling directory named `graphify-local` outside version control. This Windows example checks the [published wheel](https://pypi.org/project/graphifyy/0.9.140/) before installation. Use the existing environment when present. For offline reinstall, use an approved local wheel cache including dependencies.
+Use [Graphify](https://github.com/Graphify-Labs/graphify) through its local AST extractor. Install the two existing npm lockfiles following the README. Use a trusted sibling directory named `graphify-local` outside version control. Restrict its ACL to the operator before setup. Use Node 24 or a maintained Node 22 release with [synchronous loader hooks](https://nodejs.org/api/module.html#moduleregisterhooksoptions) (22.15 or newer) for these tools. No change to the application runtime is required.
+
+Use the existing verified environment when present. The local adapter checks CPython 3.14 and approved Windows x64 or manylinux x86-64 wheels. Only Windows has been exercised here. This Windows example checks the [published wheel](https://pypi.org/project/graphifyy/0.9.140/) before installation. For offline reinstall, use an approved local wheel cache including dependencies.
 
 ```powershell
-python -m venv ../graphify-local/venv
+py -3.14 -m venv ../graphify-local/venv
 $python = '../graphify-local/venv/Scripts/python.exe'
 & $python -m pip --isolated download --only-binary=:all: --no-deps graphifyy==0.9.140 -d ../graphify-local
 $wheel = '../graphify-local/graphifyy-0.9.140-py3-none-any.whl'
 if ((Get-FileHash $wheel -Algorithm SHA256).Hash -ne 'da6c54ee7393978771b4cdc0499d52968f3bee65a86a28a1e53b40ea783bc95b') { throw 'Wheel mismatch' }
-& $python -m pip --isolated install --only-binary=:all: $wheel
+& $python -m pip --isolated install --only-binary=:all: $wheel networkx==3.7 tree-sitter==0.25.2 tree-sitter-javascript==0.25.0 tree-sitter-typescript==0.23.2
 & $python -m pip check
 ```
 
-Run from the approved worktree. On POSIX the adapter locates `venv/bin/python`. Do not invoke a general-purpose agent installer or point a repository crawler at a parent folder.
+Run from a trusted checkout with ordinary Node startup and no preloads. On POSIX the adapter locates `venv/bin/python`. On a different platform or when a pin fails, stop. Compare the distribution to the reviewed wheel and its published SHA-256. For each imported package hash the sorted UTF-8 records `package/relative-path:sha256-of-file` ending in LF for every .py, .so and .pyd. Review new wheel contents, version and tests before updating a pin. Do not derive trusted values from a suspect installation.
 
 ```sh
 node --test tools/engineering/graph.test.mjs
@@ -42,14 +44,31 @@ node tools/engineering/graph.mjs impact checkOtpCaptcha
 node tools/engineering/graph.mjs check
 ```
 
-Build at the start if stale and after every meaningful commit. For comparisons, append a full approved ancestor SHA to build and impact. The check uses HEAD and its parent by default. Supply the full base SHA for a range. It verifies a clean tree, the extractor signature, both file digests and the eight added handoff fields. Read the entry for substantive evidence. This is an explicit local gate, with no global hooks, remote uploads or CI permissions. Query results on a dirty tree describe committed code only.
+Build at the start if stale and after every meaningful commit. For comparisons, append a full approved ancestor SHA to build and impact. The check uses HEAD and its parent by default. Supply the full base SHA for a range. It verifies a clean tree, the extractor signature, both file digests and every new handoff entry individually. Append a separate level-two heading and eight nonempty fields per change. For a range, the operator must reconcile entries against the commit list. This checks structure, not the truth or completeness of the narrative. Query results on a dirty tree describe committed code only. If the tooling itself differs from HEAD, review and commit it locally before rebuilding.
 
 ### Evidence model
 
-- `../graphify-local/graphs/<SHA>/` holds graph.json, metrics.json and manifest.json. The manifest binds source commit, tree, extractor, parser versions and SHA-256 digests. Rebuild derived files locally after a tool change. The digest detects drift, without authenticating an untrusted writer.
-- Only eligible regular Git blobs enter analysis. The backend inventory and repository deny rules apply. Source eligibility is path-based plus heuristic secret checks. Review new tracked inputs before building. Environment files, deployment metadata, backups, customer records, logs, credentials and private configurations are forbidden. The adapter extracts scripts in a temporary external directory with network and subprocess audit guards. On abnormal termination inspect that directory privately before further use. No hosted model, graph service or collected telemetry is required.
+- `../graphify-local/graphs/<commit>/<extractor>/` holds graph.json, metrics.json and manifest.json. A sibling staging directory is read back and checked before a single rename on the same local filesystem. No writer replaces a complete result. A competing writer must match it byte for byte. On interruption ignore orphaned staging directories. Quarantine corrupt generations privately before a clean rebuild. Do not run on shared writable or network filesystems. An interrupted operation cannot select a partial stage. A hostile cache owner can rewrite data and digests, and power-loss durability depends on the filesystem.
+- Only regular blobs with unambiguous portable paths enter analysis. The backend inventory and repository deny rules apply. Review new tracked files before building. Path and secret heuristics cannot prove the absence of personal data. Stop on ambiguous names or suspicious content. Never include private deployment inputs, personal records or logs. Commit and tree identify the source. The admission digest covers every accepted pathname, mode and blob ID. Scripts are passed as data, without checking out a source mirror. Both parsers must consume the approved script inputs.
+- The launcher checks its listed modules and both source policies against the tooling revision. It serves pinned bytes through a closed module loader, including the TypeScript forwarding module and actual compiler. Parser identity includes the Node runtime version, interpreter, package pins and code. Changes during extraction invalidate publication. A trusted operator, launcher, OS, Git, Node, Python runtime, standard libraries and native extension loader are prerequisites. Use private read-only tools where possible. The parent cannot defend against another principal with control of its process or host.
+- Python isolated startup skips site initialization. Verified Python modules load from memory. Audit guards restrict writes, networking and process creation, and block opens while parsing. They are [not an OS sandbox](https://docs.python.org/3/library/sys.html#sys.addaudithook). Native code, crashes, swap and dumps remain host concerns. For stronger containment use a separate unprivileged offline runner with OS-denied egress, read-only trusted inputs and only a private cache writable. No firewall or machine settings change here. Remote enforcement stays advisory pending independent validation of isolation and reproducibility. Never upload graphs or use them as the sole test selector. If imports are unresolved or a service edge is absent, inspect callers manually and run the full suite.
 - Graphify supplies symbol and intra-file AST edges. The TypeScript pass resolves local import aliases, static, type, dynamic and literal require links, symbol-resolved calls, selected module bindings and React state, awaits and scheduled callbacks. SQL declarations are lexical. The explicit cross-service, frame and fixture links in tools/engineering/report.mjs must be checked whenever endpoints or test boundaries change. CSS, workflows, shell, documentation, binary and data files have path-level coverage only. Never infer that a hosted setting is enabled.
 - Match functions by name or exact node ID. Check both file and function results, including nested callbacks, mocks and sibling definitions. Direct and reverse-reachable test files are candidates to run. Edges do not prove a test reaches a branch. Component rendering, computed dispatch, re-exports, lazy loads, SDK internals, SQL overloads and event ordering require manual review.
+
+### Local graph verification on the PR 51 base
+
+Two successive builds per implementation analyzed the same 466 scripts at `4b66c93` on Windows with Node 24.16 and Python 3.14.5. Each pair reproduced its own graph digest. The second hardened run verified and reused the complete published generation. Totals below are descriptive, not a latency target.
+
+| Measure | Earlier | Hardened |
+| --- | ---: | ---: |
+| Wall time in seconds | 28.76, 26.37 | 27.34, 27.87 |
+| Sampled peak process-tree RSS in MiB | 417.8, 415.3 | 473.6, 493.3 |
+| Resolved call edges | 8,528 | 8,627 |
+| State references | 9,344 | 9,509 |
+| Anonymous function bodies | 5,191 | 5,148 |
+| Total edges | 38,226 | 38,491 |
+
+RSS sums the Node process and its children sampled every 50 ms. It can double count shared pages. Budget more memory for the captured inputs. The small sample establishes no speedup. Both parses retained 14,070 nodes and one intentionally excluded hosting import. Edge counts measure coverage, not precision. In useWorkspaceAuth.tsx the signIn callback at 422 now has a name, both hydrateSession calls at 473 and 785 resolve and the shorthand at 844 reads identity. Check the curated link against translation-service.ts at 259. These checks establish specific improvements without inferring complete call coverage.
 
 ## Architecture measurements
 

@@ -75,8 +75,30 @@ function idName(n) {
   return id && ts.isIdentifier(id) ? id.text : 'anonymous';
 }
 
+// Resolve import bindings, rather than treating every callback argument as the
+// function returned by its enclosing call. A shadowed hook is an ordinary call.
+function callbackOwner(call, checker) {
+  if (!ts.isCallExpression(call) || !ts.isVariableDeclaration(call.parent) ||
+      call.parent.initializer !== call || !ts.isIdentifier(call.parent.name)) return;
+  const ref = call.expression;
+  const direct = ts.isIdentifier(ref);
+  if (!direct && !(ts.isPropertyAccessExpression(ref) && ref.name.text === 'useCallback')) return;
+  const decl = checker.getSymbolAtLocation(direct ? ref : ref.expression)?.declarations?.[0];
+  if (!decl) return;
+  const clause = ts.isImportClause(decl) ? decl : ts.isNamespaceImport(decl) ? decl.parent
+    : ts.isImportSpecifier(decl) ? decl.parent.parent : null;
+  if (!clause || clause.parent.moduleSpecifier.text !== 'react') return;
+  if (direct && (!ts.isImportSpecifier(decl) || (decl.propertyName ?? decl.name).text !== 'useCallback')) return;
+  return call.parent;
+}
+
 export function analyse(files) {
   const program = compiler(files);
+  const expected = new Set([...files.keys()].filter(script));
+  for (const sf of program.getSourceFiles()) {
+    if (!expected.delete(sf.fileName) || files.get(sf.fileName) !== sf.text) throw new Error('Compiler input drift');
+  }
+  if (expected.size) throw new Error('Incomplete compiler inputs');
   const checker = program.getTypeChecker();
   const functions = [], modules = [], links = [], unresolved = [], states = [];
   const byDeclaration = new Map(), references = [], bodies = new Map();
@@ -91,11 +113,14 @@ export function analyse(files) {
     function visit(n, fn) {
       const scope = fn?.id ?? p;
       if (ts.isFunctionLike(n) && n.body) {
-        const id = symbol(n);
-        fn = {id, file:p, name:idName(n), line:line(n), lines:sf.getLineAndCharacterOfPosition(n.end).line + 2 - line(n),
+        const owner = n.parent.arguments?.[0] === n && callbackOwner(n.parent, checker);
+        const name = owner ? owner.name.text : idName(n);
+        const id = p + '#' + name + ':' + line(n) + ':' + n.getStart();
+        fn = {id, file:p, name, line:line(n), lines:sf.getLineAndCharacterOfPosition(n.end).line + 2 - line(n),
           complexity:1, awaits:0};
         functions.push(fn);
         byDeclaration.set(n, id);
+        if (owner) byDeclaration.set(owner,id);
         if (ts.isVariableDeclaration(n.parent) || ts.isPropertyAssignment(n.parent)) byDeclaration.set(n.parent, id);
         edge(scope, id, 'defines', n);
         if (fn.lines >= 10 && !['test','vendor'].includes(mod.bucket)) {
@@ -112,7 +137,7 @@ export function analyse(files) {
         edge(scope,id,'binding',n);
       }
       if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer &&
-        ((!fn && !ts.isFunctionLike(n.initializer)) ||
+        ((!fn && !ts.isFunctionLike(n.initializer) && !callbackOwner(n.initializer,checker)) ||
           (ts.isCallExpression(n.initializer) && /^(useRef|useState|useReducer)$/.test(n.initializer.expression.getText(sf))))) {
         const id = symbol(n);
         states.push({id, file:p, name:idName(n), line:line(n)});
@@ -149,7 +174,7 @@ export function analyse(files) {
             edge(scope,'async:' + ref.text,'schedules',n);
         }
       }
-      if (ts.isIdentifier(n) && n.parent.name !== n) {
+      if (ts.isIdentifier(n) && (n.parent.name !== n || ts.isShorthandPropertyAssignment(n.parent))) {
         references.push([scope,n,'state']);
       }
       ts.forEachChild(n, child => visit(child,fn));
@@ -158,7 +183,8 @@ export function analyse(files) {
   }
   const stateIds = new Set(states.map(x => x.id));
   for (const [source,n,kind] of references) {
-    let s = checker.getSymbolAtLocation(n);
+    let s = ts.isShorthandPropertyAssignment(n.parent) && n.parent.name === n
+      ? checker.getShorthandAssignmentValueSymbol(n.parent) : checker.getSymbolAtLocation(n);
     if (s && (s.flags & ts.SymbolFlags.Alias)) s = checker.getAliasedSymbol(s);
     const target = byDeclaration.get(s?.valueDeclaration);
     if (target && stateIds.has(target) === (kind === 'state')) edge(source,target,kind,n);

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Hardened local graph source admission, tool and policy verification, isolated parsing, immutable cache publication and per-entry evidence checks. Added callback, shorthand state and translation impact coverage.
+
 - Added a local, commit-bound Graphify workflow, source impact queries and engineering records. Application behavior and deployment configuration are unchanged.
 
 ## v2.0.0-rc.1 — prepared designation

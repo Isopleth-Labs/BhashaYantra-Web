@@ -13,3 +13,5 @@ Use [SECURITY](../SECURITY.md) for reporting and [the V2 release guide](v2-turns
 | Engineering | Source snapshots are local. No private adapters, owner data, logs, raw calls, environment values, credentials or release artifacts enter the graph or Git. | Inspect file eligibility, graph integrity and tracked-file checks. Stop and quarantine suspicious input before extraction. |
 
 A refused write and a missed tab notification can coexist. A marker can prevent a read without erasing the bytes. Do not promise remote revocation or durable logout from a browser event. Treat a failed precondition as a hold.
+
+For local extraction, validate exact Git identities and reject ambiguous input before requesting any blob contents. Give both parsers the same approved script bytes. Never stage those bytes on disk. Fail on unsupported or changing tooling. Only install a verified complete generation. Keep the interpreter and cache operator-controlled. Neither Python auditing nor an unsigned hash supplies isolation from a hostile host.

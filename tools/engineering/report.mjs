@@ -18,6 +18,7 @@ export function boundaries(files) {
     [auth,'boundary:native-auth'],[client,'boundary:sdk-and-tab-locks'],
     [ws+'data/supabase/auth-session-storage.ts','boundary:browser-storage'],
     [ws+'data/supabase/device-licensing.ts',fn+'register-device/index.ts','invokes'],
+    [ws+'application/translation-service.ts',fn+'translate-text/index.ts','invokes'],
     [pricing,fn+'create-payment-link/index.ts','invokes'],[pricing,fn+'payment-status/index.ts','invokes'],
     [ws+'features/auth/turnstile.ts','scripts/v2-captcha-frame.js','postMessage'],
     ['scripts/v2-captcha-frame.js','boundary:isolated-widget-origin'],

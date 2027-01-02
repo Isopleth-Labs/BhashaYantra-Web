@@ -25,3 +25,14 @@ Append a dated or named entry for each engineering change. Use the eight labels 
 - Rollback — Revert this documentation and tooling change, then the bootstrap if retiring the workflow. Rebuild graphs with the matching extractor when reverting just this step. No runtime rollback.
 
 Next change starts with [security invariants](SECURITY_INVARIANTS.md), [decisions](DECISIONS.md) and graph impact queries. Keep approved source, unpublished fixes and activation decisions separate.
+
+## PR 51 · Offline graph integrity
+
+- Reason — Synthetic fixtures reproduced a tab-truncated Git path, mixed generations, a stale extractor identity, leftover source after forced exit, split records and missing callback and state edges.
+- Modules — tools/engineering entry point, admission, Python adapter, compiler, pipeline, snapshot store and tests. Documentation only outside those tools.
+- Dependencies — Base 4b66c93. The two source policies, pinned TypeScript wrapper and compiler, Graphify and the imported parser packages are verified before extraction.
+- Before — A worktree could replace another toolchain's cache, and an interrupted publication could invalidate a verified graph. Hook calls and shorthand reads could be missing.
+- After — Exact blob admission and in-memory parsing bind data to each path. Captured implementation bytes and runtime pins namespace one verified immutable generation per commit. Entries are checked individually. The curated translation link restores reverse test discovery.
+- Evidence — See the paired original-source measurements in ARCHITECTURE.md and the focused offline cases in graph.test.mjs. A second checkout exposed ambient module resolution through the TypeScript wrapper. Resolve directly to the verified compiler buffer. Independent architecture review remains separate.
+- Risks — Static evidence cannot prove timing. Trust the launcher, interpreter, native loader and private cache ACLs. No remote enforcement, service activation or application changes.
+- Rollback — Revert this tooling change as a unit. The legacy cache files remain intact. Use the matching older extractor or rebuild its local graph in a trusted environment.

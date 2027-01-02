@@ -15,3 +15,7 @@ Keep the OTP exchange, claims verifier, guarded session publisher and main SDK c
 ## D4 — Bound service work and state the availability limit
 
 Keep distributed admission, proof consumption and failure recovery authoritative on the server. Local throttles reduce work and cannot allocate fair shares among unrelated users. Do not add per-header trust or relax rejection during failure. Revisit anonymous capacity only with isolated evidence, explicit ingress guarantees and a legitimate-user success measurement.
+
+## D5 — Pin the implementation and publish immutable generations
+
+Capture the approved local modules and compiler payloads before use. Fail closed on unlisted modules. Check the pinned Python dependency bytes before importing them and keep script inputs in memory. Give each source commit and extractor pair its own directory. Validate a complete candidate before renaming it into place. Accept an existing generation only if the results agree. This costs additional memory and local cache space but removes replacement races and the need for locks or a shared current pointer. Treat the trusted host and private cache writer as explicit prerequisites.
