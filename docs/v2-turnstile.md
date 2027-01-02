@@ -114,3 +114,14 @@ References include [Cloudflare Siteverify](https://developers.cloudflare.com/tur
 - Evidence — The installed SDK tests failed before the fix and passed afterwards in remembered and temporary storage. Holding the real lock in another tab across a reload left both mobile and desktop signed out. Three rotations of the replacement grant remained verifiable in each layout.
 - Risks — A browser refusing every durable write can still prevent persistence. Loss of a document can interrupt remote cleanup. Local retirement is not server revocation.
 - Rollback — Revert this follow-up separately and keep activation on hold. Recheck cancellation across a blocked lock before release.
+
+## PR 50 · Overlapping retirements and peer logout
+
+- Reason — A stale marker could hide a newer cancellation. A hydrated peer could outlive an interrupted deletion. Reload could also restore the current browser grant during remote sign-out.
+- Modules — `auth-session-storage.ts`, `client.ts` and installed-SDK tests in `client.test.ts`.
+- Dependencies — Per-grant storage keys, the original Web Lock, guarded storage events, and the isolated SDK client's local-scope sign-out.
+- Before — Forced interleaving exposed the later grant. Browser tests retained the peer workspace in both layouts and restored a session during an outstanding logout.
+- After — Use independent marker keys and check the effective grant again on peer receipt. Retire tagged grants including the covered private slot before the network call. Successful locked deletion removes the matching marker.
+- Evidence — All three regressions failed before the correction. The 154 focused tests passed afterwards. Both Chrome peers returned to guest while the lock was held. Reload during the outstanding logout returned to guest. The replacement session reached 36 of 36 expected renewal checks.
+- Risks — A legacy session without a grant ID still depends on the prior snapshot comparison and completed deletion. A generic marker for such sessions would also block a replacement. Interrupted cleanup can leave a non-secret marker. Denied writes and unconfirmed remote revocation remain separate limits.
+- Rollback — Keep activation on hold and revert the follow-up as a unit in review. Never clear unrelated storage or revoke other sessions.

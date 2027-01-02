@@ -26,13 +26,16 @@ export function retirementId(raw: string) {
   return "legacy";
 }
 
+// Independent grants must never compete for a shared cancellation marker.
+export const retirementKey = (slot: string, id: string) => slot + ":retired:" + id;
+
 function readSlot(kind: "local" | "session", key: string) {
   const store = browserStorage(kind);
   const slot = authKey(key);
   const raw = store.getItem(slot);
   if (!raw) return null;
-  const retired = store.getItem(slot + ":retired");
-  return retired && retired === retirementId(raw) ? null : raw;
+  const id = retirementId(raw);
+  return store.getItem(slot + ":retired") === id || store.getItem(retirementKey(slot, id)) === id ? null : raw;
 }
 
 // A failed deletion can leave a valid credential available on reload. An
@@ -44,7 +47,10 @@ export function eraseAuthItem(store: ReturnType<typeof getRawBrowserStorage>, ke
     store.removeItem(slot);
     return true;
   }
-  if (store.tryRemoveItem(slot) || store.tryPersistItem(slot, "")) return true;
+  if (store.tryRemoveItem(slot) || store.tryPersistItem(slot, "")) {
+    store.tryRemoveItem(retirementKey(slot, retirementId(raw)));
+    return true;
+  }
   store.setItem(slot + ":retired", retirementId(raw));
   return false;
 }

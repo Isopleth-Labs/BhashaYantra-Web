@@ -329,7 +329,8 @@ describe("session changes with the installed Supabase SDK", () => {
     if (remember) {
       const slot = "bhashayantra:web:auth:" + key;
       expect(window.localStorage.getItem(slot)).toBe(latest);
-      expect(window.localStorage.getItem(slot + ":retired")).toBe(JSON.parse(latest!).workstationGrantId);
+      const id = JSON.parse(latest!).workstationGrantId;
+      expect(window.localStorage.getItem(slot + ":retired:" + id)).toBe(id);
     }
     await cleanup;
     expect((await client.supabase!.auth.getSession()).data.session).toBeNull();
@@ -340,6 +341,52 @@ describe("session changes with the installed Supabase SDK", () => {
     await staleCleanup;
     expect(client.isStoredSession(replacement.data.session!)).toBe(true);
     expect(broadcasts.filter(b => b.event === "SIGNED_OUT")).toHaveLength(0);
+  });
+
+  it("keeps a later retirement effective when an older marker write resumes", async () => {
+    vi.stubGlobal("navigator", { locks: { request: (_name: string, work: () => void) => Promise.resolve().then(work) } });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(user)));
+    const client = await import("./client");
+    const { authSessionStorage, authKey } = await import("./auth-session-storage");
+    await client.supabase!.auth.getSession();
+    const stored = vi.fn<(discard: () => Promise<void>) => void>();
+    const publish = (tag: string) => client.publishVerifiedSession(session(user, 3600, tag), true, client.captureSessionRevision(), stored);
+    await publish("first");
+    const slot = authKey(key);
+    const first = window.localStorage.getItem(slot)!;
+    await publish("second");
+    const second = window.localStorage.getItem(slot)!;
+    const write = window.localStorage.setItem.bind(window.localStorage);
+    write(slot, first);
+    let secondCleanup: Promise<void> | undefined;
+    vi.spyOn(window.localStorage, "setItem").mockImplementationOnce((name, value) => {
+      // The peer published and cancelled between our ownership read and write.
+      write(slot, second);
+      secondCleanup = stored.mock.calls[1][0]();
+      write(name, value);
+    });
+    const firstCleanup = stored.mock.calls[0][0]();
+    expect(secondCleanup).toBeDefined();
+    expect(window.localStorage.getItem(slot)).toBe(second);
+    expect(authSessionStorage.getItem(key)).toBeNull();
+    await Promise.all([firstCleanup, secondCleanup]);
+  });
+
+  it("hides the captured grant before the remote logout can return", async () => {
+    vi.stubGlobal("navigator", { locks: { request: (_name: string, work: () => void) => Promise.resolve().then(work) } });
+    const client = await import("./client");
+    await client.supabase!.auth.getSession();
+    const original = session(user, 3600, "interrupted");
+    let visible: boolean | undefined;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.endsWith("/user")) return Response.json(user);
+      visible = client.isStoredSession(original);
+      return new Response(null, { status: 204 });
+    }));
+    await client.publishVerifiedSession(original, true, client.captureSessionRevision());
+    expect(client.isStoredSession(original)).toBe(true);
+    await client.signOutCapturedSession(client.captureSessionRevision());
+    expect(visible).toBe(false);
   });
 
   it("retains refresh ownership when the preceding queued SDK read releases its lock", async () => {
@@ -492,7 +539,7 @@ describe("session changes with the installed Supabase SDK", () => {
     "hidden private logout", "private fallback without revision", "covered private grant",
     "covered private with successor", "covered private replaced", "covered private rotated", "covered private signed in again",
     "failed shared refresh", "failed shared publication", "failed displacement", "delete blocked on reload",
-    "credential read-only", "legacy credential read-only", "removal failure replacement"] as const)(
+    "credential read-only", "legacy credential read-only", "removal failure replacement", "interrupted discard"] as const)(
     "delivers guarded logout to a peer tab (%s)", async scenario => {
     const peerWindow = new EventTarget();
     const channels = new Set<BroadcastChannel>();
@@ -581,6 +628,19 @@ describe("session changes with the installed Supabase SDK", () => {
       if (scenario === "same-user login") expect((await peer.publishVerifiedSession(successor, true, peer.captureSessionRevision())).error).toBeNull();
     };
     try {
+      if (scenario === "interrupted discard") {
+        const stored = vi.fn<(discard: () => Promise<void>) => void>();
+        await origin.publishVerifiedSession(successor, true, origin.captureSessionRevision(), stored);
+        expect(peer.isStoredSession(successor)).toBe(true);
+        pending.length = 0;
+        const cleanup = stored.mock.calls[0][0]();
+        for (const event of pending.splice(0)) peerWindow.dispatchEvent(event);
+        expect(notified).toHaveBeenCalledOnce();
+        expect(notified.mock.calls[0][0]()).toBe(true);
+        expect(peer.isStoredSession(successor)).toBe(false);
+        await cleanup;
+        return;
+      }
       if (scenario === "failed displacement") {
         await peer.supabase!.auth.getSession();
         const current = peer.captureSessionRevision();
