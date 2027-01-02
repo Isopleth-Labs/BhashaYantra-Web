@@ -6,6 +6,13 @@ function serviceError(status: number, error: string, headers: HeadersInit = {}) 
 }
 
 describe("safe verification-service feedback", () => {
+  it("distinguishes exact CAPTCHA rejection from other authorization failures", async () => {
+    const denial = "Complete a fresh security check and try again.";
+    expect(await otpRequestFailureMessage(serviceError(403, denial))).toBe(denial);
+    expect(await otpRequestFailureMessage(serviceError(401, denial))).toContain("not authorized");
+    expect(await otpRequestFailureMessage(serviceError(403, denial + " private detail"))).toContain("not authorized");
+    expect(await otpRequestFailureMessage(serviceError(403, "x".repeat(2049)))).toContain("not authorized");
+  });
   it("shows a bounded server retry period for rate limiting", async () => {
     expect(await otpRequestFailureMessage(serviceError(429, "unrecognized private provider detail", { "Retry-After": "45" })))
       .toBe("Too many code requests. Wait 45 seconds before requesting another code.");

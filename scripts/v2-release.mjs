@@ -132,7 +132,6 @@ export function validateRelease(root, manifest, pins, observed) {
   const rollback = join(root, 'rollback');
   const read = (dir, name) => readFileSync(join(dir, name), 'utf8');
   const parse = (dir, name) => JSON.parse(read(dir, name));
-  let candidateSources;
   const helpers = [];
   requireMatch(target === 'v2' && origin !== supabaseOrigin && pins.candidate !== pins.rollback);
   for (const [role, dir] of [['candidate', candidate], ['rollback', rollback]]) {
@@ -152,7 +151,7 @@ export function validateRelease(root, manifest, pins, observed) {
       requireMatch(read(dir, name).trim().length > 0);
     }
     const sources = validateWorkstation(dir, files, read, parse);
-    if (enabled) candidateSources = sources;
+    checkBindings(sources, manifest, enabled);
   }
   requireMatch(isDeepStrictEqual(helpers[0], helpers[1]));
   const prepared = prepareV2Headers(parse(rollback, 'policies.json'), read(rollback, '_headers'), manifest);
@@ -171,14 +170,21 @@ export function validateRelease(root, manifest, pins, observed) {
     const file = 'functions/_shared/' + helper + '.ts';
     requireMatch(read(rollback, file).trim() && read(candidate, file) === read(rollback, file));
   }
-  const bindings = new Set([supabaseOrigin, manifest.publishableKey]);
+  if (observed !== undefined) {
+    requireMatch(['candidate', 'rollback'].includes(observed) && packageDigest(join(root, 'observed')) === pins[observed]);
+  }
+  return { status: 'offline-package-match', compared: observed ?? 'prepared', activation: 'HOLD' };
+}
+
+function checkBindings(sources, { origin, captchaOrigin, supabaseOrigin, publishableKey }, enabled) {
+  const bindings = new Set([supabaseOrigin, publishableKey]);
   let foundOrigins = false;
   // Check decoded JS literals, including escaped and scheme-relative URLs.
   // Computed runtime URLs still rely on the pinned, self-only script CSP.
   function checkLiteral(node) {
     // Vite emits __TURNSTILE_ORIGINS__ as one object. Both roles must
     // agree even if another chunk also contains the approved literals.
-    if (ts.isObjectLiteralExpression(node)) {
+    if (enabled && ts.isObjectLiteralExpression(node)) {
       const properties = node.properties.filter(ts.isPropertyAssignment);
       const app = properties.find(p => p.name.text === 'app');
       const captcha = properties.find(p => p.name.text === 'captcha');
@@ -198,10 +204,6 @@ export function validateRelease(root, manifest, pins, observed) {
     }
     ts.forEachChild(node, checkLiteral);
   }
-  for (const source of candidateSources) checkLiteral(source);
-  requireMatch(foundOrigins && bindings.size === 0);
-  if (observed !== undefined) {
-    requireMatch(['candidate', 'rollback'].includes(observed) && packageDigest(join(root, 'observed')) === pins[observed]);
-  }
-  return { status: 'offline-package-match', compared: observed ?? 'prepared', activation: 'HOLD' };
+  for (const source of sources) checkLiteral(source);
+  requireMatch((!enabled || foundOrigins) && bindings.size === 0);
 }

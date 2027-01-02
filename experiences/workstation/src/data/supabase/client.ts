@@ -1,7 +1,7 @@
 import { AuthRefreshDiscardedError, AuthRetryableFetchError, createClient, isAuthSessionMissingError, type Session, type SupabaseClient } from "@supabase/supabase-js";
 
-import { authKey, authSessionStorage, setRememberSessionPreference } from "@/data/supabase/auth-session-storage";
-import { getRawBrowserStorage, isStorageWritePending } from "@/data/browser-storage";
+import { authKey, authSessionStorage, eraseAuthItem, setRememberSessionPreference } from "@/data/supabase/auth-session-storage";
+import { getRawBrowserStorage } from "@/data/browser-storage";
 import { isLocalMigrationPreview } from "@/application/browser-mode";
 import { validatePublicSupabaseConfig } from "@/domain/accounts/public-cloud-config";
 export { validatePublicSupabaseConfig } from "@/domain/accounts/public-cloud-config";
@@ -107,11 +107,13 @@ function mainFetch(input: RequestInfo | URL, init?: RequestInit) {
   return fetch(input, init);
 }
 async function mainAuthOperation<R>(_name: string, _timeout: number, run: () => Promise<R>) {
-  mainOperation = { current: captureSdkOwnership() };
+  const operation = { current: captureSdkOwnership() };
+  mainOperation = operation;
   try {
     return await run();
   } finally {
-    mainOperation = undefined;
+    // The SDK can hand its lock to another callback before this one unwinds.
+    if (mainOperation === operation) mainOperation = undefined;
   }
 }
 
@@ -219,7 +221,7 @@ function storeGrant(key: string, value: string, remember: boolean) {
   }
   // A tab-only shadow of a shared grant would mask a peer's later logout.
   if (!local.tryPersistItem(slot, value)) throw new SessionPersistenceError();
-  temporary.removeItem(slot);
+  eraseAuthItem(temporary, key);
 }
 
 async function saveMainStorage(key: string, value: string) {
@@ -264,12 +266,10 @@ export async function clearWorkstationSessionStorage(
   let removalFailed = false;
   let superseded = false;
   const matchesPrivate = coveredPrivate === null ? null : await matchGrant(coveredPrivate);
-  const remove = (store: Storage) => {
-    const persisted = store.getItem(authKey(key)) !== null && !isStorageWritePending(store, authKey(key));
+  const remove = (store: ReturnType<typeof getRawBrowserStorage>) => {
     for (const suffix of ["", "-code-verifier", "-user"]) {
-      store.removeItem(authKey(key + suffix));
+      if (!eraseAuthItem(store, key + suffix)) removalFailed = true;
     }
-    if (persisted && isStorageWritePending(store, authKey(key))) removalFailed = true;
   };
   await commit(() => {
     superseded = !current();
@@ -296,7 +296,7 @@ export function subscribeWorkstationLogout(onLogout: (current: () => boolean, ha
   const local = getRawBrowserStorage("local");
   let notifiedWithoutMarker = false;
   const listener = ({ key, oldValue, newValue }: StorageEvent) => {
-    const removed = newValue === null && oldValue != null;
+    const removed = (newValue === null || newValue === "") && oldValue != null;
     if (key === authKey(storageKey)) {
       notifiedWithoutMarker = false;
       // If a prior marker is still visible, its replacement or deletion will
@@ -306,7 +306,7 @@ export function subscribeWorkstationLogout(onLogout: (current: () => boolean, ha
     } else if (key === revisionKey) {
       if (removed ? notifiedWithoutMarker : !newValue?.startsWith(logoutRevisionPrefix)) return;
     } else return;
-    const revision = newValue;
+    const revision = newValue || null;
     const survivor = authSessionStorage.getItem(storageKey);
     // Only a unique logout marker identifies a preceding logout. A failed
     // write can return the revision to null after an intervening shared grant.
@@ -328,8 +328,8 @@ export async function signOutCapturedSession(current: () => boolean) {
   const kind = isTabOnly(workstationStorageKey) ? "session" : "local";
   const store = getRawBrowserStorage(kind);
   const key = authKey(workstationStorageKey);
-  const snapshot = store.getItem(key);
-  const coveredPrivate = kind === "local" ? getRawBrowserStorage("session").getItem(key) : null;
+  const snapshot = store.getItem(key) || null;
+  const coveredPrivate = kind === "local" ? getRawBrowserStorage("session").getItem(key) || null : null;
   const storageKey = `bhashayantra-web-logout-${crypto.randomUUID()}`;
   const privateStorage = new Map<string, string>();
   if (snapshot !== null) privateStorage.set(storageKey, snapshot);

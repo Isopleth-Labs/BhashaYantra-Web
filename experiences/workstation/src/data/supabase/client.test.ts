@@ -300,6 +300,56 @@ describe("session changes with the installed Supabase SDK", () => {
     }
   });
 
+  it("retains refresh ownership when the preceding queued SDK read releases its lock", async () => {
+    vi.stubGlobal("navigator", { locks: { request: (_name: string, work: () => void) => Promise.resolve().then(work) } });
+    const rotated = session(user, 3600, "next");
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(rotated)));
+    const client = await import("./client");
+    const { authSessionStorage } = await import("./auth-session-storage");
+    const auth = client.supabase!.auth;
+    await auth.getSession();
+    authSessionStorage.setItem(key, JSON.stringify(session(user, 3600, "original")), true);
+    const pending = auth.getSession();
+    await auth.getSession();
+    const result = await auth.refreshSession();
+    await pending;
+    expect(result.error).toBeNull();
+    expect(client.isStoredSession(rotated)).toBe(true);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it.each([200, 400])("keeps the winning shared refresh when another tab finishes with HTTP %s", async status => {
+    vi.stubGlobal("navigator", { locks: { request: async (_name: string, write: () => void) => write() } });
+    const replies: Array<(result: Response) => void> = [];
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      expect(url).toMatch(/\/token\?grant_type=refresh_token$/);
+      return new Promise<Response>(resolve => replies.push(resolve));
+    }));
+    const first = await import("./client");
+    await first.supabase!.auth.getSession();
+    const { authSessionStorage } = await import("./auth-session-storage");
+    authSessionStorage.setItem(key, JSON.stringify(session(user, 3600, "original")), true);
+    vi.resetModules();
+    const second = await import("./client");
+    try {
+      await second.supabase!.auth.getSession();
+      const late = first.supabase!.auth.refreshSession();
+      await vi.waitFor(() => expect(replies).toHaveLength(1));
+      const early = second.supabase!.auth.refreshSession();
+      await vi.waitFor(() => expect(replies).toHaveLength(2));
+      const winner = session(user, 7200, "winner");
+      replies[1](Response.json(winner));
+      expect((await early).error).toBeNull();
+      replies[0](Response.json(status === 200 ? session(user, 7200, "late")
+        : { error_code: "refresh_token_not_found" }, { status }));
+      expect((await late).error).toBeTruthy();
+      expect(first.isStoredSession(winner)).toBe(true);
+      expect(second.isStoredSession(winner)).toBe(true);
+      expect(broadcasts.filter(event => event.event === "TOKEN_REFRESHED")).toHaveLength(1);
+      expect(broadcasts.some(event => event.event === "SIGNED_OUT")).toBe(false);
+    } finally { await first.supabase!.auth.dispose(); }
+  });
+
   it.each([false, true])("fences an in-flight tab-only refresh by its own slot (peer remembers: %s)", async remember => {
     vi.stubGlobal("navigator", { locks: { request: async (_name: string, write: () => void) => write() } });
     const shared = new Map<string, string>();
@@ -383,7 +433,8 @@ describe("session changes with the installed Supabase SDK", () => {
     "private logout", "private SDK removal", "empty logout", "revision failure", "early deletion", "removal failure",
     "hidden private logout", "private fallback without revision", "covered private grant",
     "covered private with successor", "covered private replaced", "covered private rotated", "covered private signed in again",
-    "failed shared refresh", "failed shared publication", "failed displacement"] as const)(
+    "failed shared refresh", "failed shared publication", "failed displacement", "delete blocked on reload",
+    "credential read-only", "legacy credential read-only"] as const)(
     "delivers guarded logout to a peer tab (%s)", async scenario => {
     const peerWindow = new EventTarget();
     const channels = new Set<BroadcastChannel>();
@@ -405,6 +456,7 @@ describe("session changes with the installed Supabase SDK", () => {
     const localStorage = {
       getItem: (key: string) => shared.get(key) ?? null,
       setItem(key: string, newValue: string) {
+        if (rejectCredential && scenario === "removal failure") throw new Error("All writes denied");
         if (rejectCredential && key.startsWith("bhashayantra:web:auth:sb-") && key.endsWith("-auth-token")) {
           rejectedWrites++;
           throw new Error("Storage full");
@@ -415,7 +467,8 @@ describe("session changes with the installed Supabase SDK", () => {
         pending.push(Object.assign(new Event("storage"), { key, newValue }));
       },
       removeItem(key: string) {
-        if ((scenario === "removal failure" || scenario === "failed displacement") && key.endsWith("-auth-token")) throw new Error("Read-only storage");
+        if ((scenario.endsWith("credential read-only") || ["removal failure", "failed displacement", "delete blocked on reload"].includes(scenario))
+          && key.endsWith("-auth-token")) throw new Error("Read-only storage");
         const oldValue = shared.get(key);
         if (shared.delete(key)) pending.push(Object.assign(new Event("storage"), { key, oldValue, newValue: null }));
         if (scenario === "early deletion" && key.startsWith("bhashayantra:web:auth:sb-")) {
@@ -583,9 +636,42 @@ describe("session changes with the installed Supabase SDK", () => {
         return;
       }
       expect((await peer.supabase!.auth.getSession()).data.session?.user.id).toBe(scenario === "empty logout" ? undefined : user.id);
+      if (scenario.endsWith("credential read-only")) {
+        if (scenario === "credential read-only") {
+          expect((await origin.publishVerifiedSession(original, true, origin.captureSessionRevision())).error).toBeNull();
+        }
+        rejectCredential = true;
+        await expect(origin.signOutCapturedSession(origin.captureSessionRevision())).rejects.toMatchObject({ name: "LogoutStorageError" });
+        for (const event of pending) peerWindow.dispatchEvent(event);
+        expect(notified).toHaveBeenCalledOnce();
+        expect(peer.isStoredSession(original)).toBe(false);
+        vi.resetModules();
+        const reload = await import("./client");
+        try {
+          expect((await reload.supabase!.auth.getSession()).data.session).toBeNull();
+          rejectCredential = false;
+          expect((await reload.publishVerifiedSession(successor, true, reload.captureSessionRevision())).error).toBeNull();
+          expect(peer.isStoredSession(successor)).toBe(true);
+          expect(origin.isStoredSession(successor)).toBe(true);
+        } finally { await reload.supabase!.auth.dispose(); }
+        return;
+      }
       if (scenario === "removal failure") {
+        rejectCredential = true;
         await expect(origin.signOutCapturedSession(origin.captureSessionRevision())).rejects.toMatchObject({ name: "LogoutStorageError" });
         expect(peer.isStoredSession(original)).toBe(true);
+        return;
+      }
+      if (scenario === "delete blocked on reload") {
+        await origin.signOutCapturedSession(origin.captureSessionRevision());
+        for (const event of pending) peerWindow.dispatchEvent(event);
+        expect(notified).toHaveBeenCalledOnce();
+        expect(peer.isStoredSession(original)).toBe(false);
+        vi.resetModules();
+        const reload = await import("./client");
+        try {
+          expect((await reload.supabase!.auth.getSession()).data.session).toBeNull();
+        } finally { await reload.supabase!.auth.dispose(); }
         return;
       }
       expect(await origin.signOutCapturedSession(origin.captureSessionRevision())).toEqual({ error: null });

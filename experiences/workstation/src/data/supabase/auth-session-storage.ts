@@ -1,4 +1,4 @@
-import { getRawBrowserStorage } from "../browser-storage";
+import { getRawBrowserStorage, isStorageWritePending } from "../browser-storage";
 
 const REMEMBER_SESSION_KEY = "bhashayantra:web:auth:remember-session";
 export const authKey = (key: string) => `bhashayantra:web:auth:${key}`;
@@ -16,6 +16,39 @@ export function setRememberSessionPreference(remember: boolean) {
   browserStorage("local")?.setItem(REMEMBER_SESSION_KEY, String(remember));
 }
 
+// Only a generated grant identifier may enter a retirement marker. Sessions
+// from before this format have no ID. Every new sign-in gets a fresh UUID.
+function retirementId(raw: string) {
+  try {
+    const id: unknown = JSON.parse(raw)?.workstationGrantId;
+    if (typeof id === "string" && /^(?:[0-9a-f-]{36}|legacy:[0-9a-f]{64})$/u.test(id)) return id;
+  } catch { /* Unreadable credentials cannot supply a trusted identifier. */ }
+  return "legacy";
+}
+
+function readSlot(kind: "local" | "session", key: string) {
+  const store = browserStorage(kind);
+  const slot = authKey(key);
+  const raw = store.getItem(slot);
+  if (!raw) return null;
+  const retired = store.getItem(slot + ":retired");
+  return retired && retired === retirementId(raw) ? null : raw;
+}
+
+// A failed deletion can leave a valid credential available on reload. An
+// independent marker can block reuse, but cannot prove physical erasure.
+export function eraseAuthItem(store: ReturnType<typeof getRawBrowserStorage>, key: string) {
+  const slot = authKey(key);
+  const raw = store.getItem(slot);
+  if (!raw || isStorageWritePending(store, slot)) {
+    store.removeItem(slot);
+    return true;
+  }
+  if (store.tryRemoveItem(slot) || store.tryPersistItem(slot, "")) return true;
+  store.setItem(slot + ":retired", retirementId(raw));
+  return false;
+}
+
 /**
  * Supabase's auth client expects a Storage-compatible adapter. Sessions selected
  * as remembered live in localStorage; session-only sign-ins live in
@@ -24,12 +57,10 @@ export function setRememberSessionPreference(remember: boolean) {
  */
 export const authSessionStorage = {
   hasRememberedSession(key: string) {
-    return browserStorage("local").getItem(authKey(key)) !== null;
+    return readSlot("local", key) !== null;
   },
   getItem(key: string) {
-    return browserStorage("local").getItem(authKey(key))
-      ?? browserStorage("session").getItem(authKey(key))
-      ?? null;
+    return readSlot("local", key) ?? readSlot("session", key);
   },
   setItem(key: string, value: string, remember = shouldRememberSession()) {
     const persistent = browserStorage("local");
@@ -43,7 +74,7 @@ export const authSessionStorage = {
     persistent.removeItem(authKey(key));
   },
   removeItem(key: string) {
-    browserStorage("local").removeItem(authKey(key));
-    browserStorage("session").removeItem(authKey(key));
+    eraseAuthItem(browserStorage("local"), key);
+    eraseAuthItem(browserStorage("session"), key);
   },
 };

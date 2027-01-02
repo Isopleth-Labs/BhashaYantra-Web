@@ -873,6 +873,45 @@ describe("browser authentication lifecycle", () => {
     expect(mocks.states[0]).toBeNull();
   });
 
+  it.each(["logout", "login", "rotation"])("rejects late claims before a delayed peer %s notification", async change => {
+    const verification = deferred<{ data: { claims: typeof claims }; error: null }>();
+    mocks.currentSession = session;
+    mocks.getClaims.mockReturnValueOnce(verification.promise);
+    mocks.isStoredSession.mockImplementation(() => mocks.currentSession === session);
+    try {
+      await mountController();
+      expect(mocks.getClaims).toHaveBeenCalledWith(session.access_token);
+      mocks.currentSession = change === "logout" ? null : {
+        access_token: syntheticToken(change), user: { id: change === "rotation" ? claims.sub : "account-b" },
+      };
+      verification.resolve({ data: { claims }, error: null });
+      await flushMicrotasks();
+      expect(mocks.setAccountStorageScope).not.toHaveBeenCalledWith(claims.sub);
+      expect(mocks.scope).toBe("guest");
+      const state = await renderController();
+      expect(state.identity).toBeNull();
+      expect(state.loading).toBe(false);
+      expect(state.sessionRevision).toBe(0);
+      expect(mocks.signOut).not.toHaveBeenCalled();
+      if (mocks.currentSession) {
+        const replacement = mocks.currentSession;
+        mocks.isStoredSession.mockImplementation(() => mocks.currentSession === replacement);
+        mocks.getClaims.mockResolvedValueOnce({ data: { claims: { ...claims, sub: replacement.user.id } }, error: null });
+        mocks.listener?.(change === "rotation" ? "TOKEN_REFRESHED" : "SIGNED_IN", replacement);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mocks.scope).toBe(replacement.user.id);
+      }
+    } finally { mocks.isStoredSession.mockReturnValue(true); }
+  });
+
+  it("rejects verified claims whose subject differs from the session user", async () => {
+    mocks.currentSession = session;
+    mocks.getClaims.mockResolvedValueOnce({ data: { claims: { ...claims, sub: "account-b" } }, error: null });
+    await mountController();
+    expect(mocks.scope).toBe("guest");
+    expect((await renderController()).identity).toBeNull();
+  });
+
   it("cannot commit an older verification after local sign-out", async () => {
     const verification = deferred<{ data: { claims: typeof claims }; error: null }>();
     mocks.getClaims.mockReturnValue(verification.promise);

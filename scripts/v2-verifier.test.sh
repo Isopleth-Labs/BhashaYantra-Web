@@ -47,10 +47,12 @@ expect full extra begin extra
 sleep 5.1
 expect admit extra begin extra
 expect full overlap begin overlap
+expect denied extra denied extra
 sleep 3.1
 expect stale first verified one
 expect duplicate first begin retry
 expect admit overlap begin overlap
+expect denied overlap denied overlap
 expect admit late begin late
 for i in a b c; do expect admit "$i" begin "$i"; done
 expect unavailable a unavailable a
@@ -74,6 +76,31 @@ expect open blocked begin blocked
 expire_cooldown
 expect admit probe2 begin probe2
 expect open overlap3 begin overlap3
-expect verified probe2 verified probe2
+# Simulate an interrupted probe in this disposable store. A late success
+# cannot close the circuit, even before a replacement probe takes its place.
+cli() { valkey-cli -s "$tmp/socket" --raw "$@"; }
+[[ $(cli ZADD leases XX 0 probe2) == 0 ]]
+expect stale probe2 verified probe2
+expect open before_probe_expiry begin early
+[[ $(cli PEXPIRE probe 0) == 1 ]]
+expect admit probe3 begin probe3
+expect open overlap4 begin overlap4
+expect verified probe3 verified probe3
 expect admit restored begin restored
+expect denied restored denied restored
+# Distinct inputs can still fill the anonymous budget even when no leases
+# remain. Check the hard ceiling and subsequent recovery without network I/O.
+for window in 1 2 3; do
+  [[ $(cli PEXPIRE budget 0) == 1 ]]
+  for i in {1..10}; do
+    id="distinct-$window-$i"
+    expect admit "$id" begin "$id"
+    expect denied "$id" denied "$id"
+  done
+  [[ $(cli ZCARD leases) == 0 ]]
+  expect full waiting begin waiting
+done
+[[ $(cli PEXPIRE budget 0) == 1 ]]
+expect admit waiting begin waiting
+expect verified waiting verified waiting
 printf 'PASS V2 verifier duplicate, budget, leases, circuit cooldown, probe and recovery\n'

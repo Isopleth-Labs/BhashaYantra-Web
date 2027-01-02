@@ -239,7 +239,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
   const hydrateSession = useCallback(async (session: Session | null, verified?: AuthTokenClaims) => {
     if (session && pendingHydration.current?.token === session.access_token) return pendingHydration.current.promise;
     if (session && verifiedHydration.current?.token === session.access_token
-      && verifiedHydration.current.claims.expiresAt * 1000 > Date.now()) {
+      && verifiedHydration.current.claims.expiresAt * 1000 > Date.now() && isStoredSession(session)) {
       // The SDK re-emits SIGNED_IN on refocus. Recheck time-based trial state,
       // but do not bounce an already verified account through guest storage.
       const currentIdentity = identityFromClaims(verifiedHydration.current.claims);
@@ -282,13 +282,18 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       }));
     if (generation !== hydrationGeneration.current) return null;
     const claims = verified ?? (error ? null : parseAuthTokenClaims(data?.claims));
-    if (!claims || claims.expiresAt * 1000 <= Date.now()) {
+    // Storage can change before the browser delivers a peer notification.
+    // Check ownership at publication, without cancelling a queued successor.
+    const ownsSession = isStoredSession(session) && claims?.sub === session.user.id;
+    if (!claims || !ownsSession || claims.expiresAt * 1000 <= Date.now()) {
       verifiedHydration.current = null;
       clearVerificationDeadline();
       setAccountStorageScope(null);
       setIdentity(null);
       setLoading(false);
-      setMessage(error?.message ?? "This token is missing the server-issued role or trial claims. Deploy the latest Supabase migration and Auth Hook.");
+      setMessage(error?.message ?? (claims && !ownsSession
+        ? "Your session changed. Check the active account before continuing."
+        : "This token is missing the server-issued role or trial claims. Deploy the latest Supabase migration and Auth Hook."));
       return null;
     }
 
@@ -407,7 +412,7 @@ export function WorkspaceAuthProvider({ children }: { readonly children: ReactNo
       if (unchanged()) await Promise.resolve(clearWorkstationSessionStorage(unchanged)).catch(() => undefined);
       if (action !== actionGeneration.current) return;
       if (error instanceof Error && error.name === "LogoutStorageError") {
-        setMessage("Browser sign-out could not be confirmed. Close all Workstation tabs before continuing.");
+        setMessage("Browser sign-out could not be confirmed. A session may remain after reload. Keep this profile private until you can restore browser storage and confirm sign-out.");
         return;
       }
       setMessage("Local workspace signed out. Remote session revocation could not be confirmed.");
