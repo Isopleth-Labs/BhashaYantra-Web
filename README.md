@@ -43,7 +43,9 @@ npm run workstation:install
 npm run dev -- --port 5173
 ```
 
-Open [Arena](http://127.0.0.1:5173/play) for Solo and Training or the [Workstation development fixture](http://127.0.0.1:5174/workstation/?preview=1) for local sample data. The fixture works only in a loopback development build. For authentication and licence integration, use an isolated test backend with the [backend setup notes](backend/README.md) and configuration names in [.env.example](.env.example). The [first-run verification record](docs/first-run-verification.md) documents a clean-checkout pass on Debian 12, including the Node.js version check above.
+Open [Arena](http://127.0.0.1:5173/play) for Solo and Training or the [Workstation development fixture](http://127.0.0.1:5174/workstation/?preview=1) for local sample data. The fixture works only in a loopback development build. Leave cloud settings unset for offline development and tests as described in [.env.example](.env.example). The [first-run verification record](docs/first-run-verification.md) documents a clean-checkout pass on Debian 12, including the Node.js version check above.
+
+Loopback HTTP does not support connected sign-in. For authentication and licence testing, follow the [isolated backend setup](backend/README.md) and [protected V2 build instructions](docs/v2-turnstile.md). Use separate HTTPS origins for Workstation and CAPTCHA, the approved release manifest and both public widget keys.
 
 ```sh
 npm run check
