@@ -60,7 +60,9 @@ An independent operator reviews both complete file inventories and pins each `pa
 
 **Drain old clients before either transition.** Restrict V2 and have every QA operator close all Workstation tabs and installed app windows on every profile, including background and suspended documents. Record confirmation for each client. Earlier builds and this build use different logout signals. Publishing assets alone cannot upgrade open documents. If a client cannot be accounted for, keep access restricted.
 
-After either transition, reopen from the V2 origin and match the loaded entry and Workstation bundle hashes to the selected package. In two fresh tabs sharing the test account, perform local logout once. Require both tabs to close the verified workspace and a reload to stay signed out. Check an independent session remains intact. Record this evidence for the forward and reverse transitions before reopening access. An offline package match cannot satisfy this gate.
+After either transition, reopen from the V2 origin and match the loaded entry and Workstation bundle hashes to the selected package. Sign in once with **Remember me** on. Open a second fresh tab in the same browser profile and confirm it restores that same remembered session without signing in again. Sign out locally in the first tab. Require both tabs to close the verified workspace and stay signed out after reload.
+
+Separately, with no remembered session, open two fresh tabs independently and sign in separately with **Remember me** off. Sign out in one tab. Verify that only this tab stays signed out on reload and that the other temporary session remains usable. Record both checks for forward and reverse transitions before reopening access. An offline package match cannot satisfy this gate.
 
 From a Linux checkout with Valkey already on PATH, run `bash scripts/v2-verifier.test.sh` to test the checked-in Lua script directly. It starts a disposable process with a private Unix socket, TCP disabled and no persistence. The fixture checks duplicate admission, the shared budget, lease overlap, stale completion and recovery without touching hosted data.
 
