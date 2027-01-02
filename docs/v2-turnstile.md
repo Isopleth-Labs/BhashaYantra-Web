@@ -88,3 +88,40 @@ For later authorized acceptance use isolated QA only. Require rejection without 
 Stop on an unprotected route, unexpected delivery, authentication or recovery failure, duplicate consumption, provider outage, CSP failure or credential disclosure. Keep V2 restricted. Restore the matched prior V2 function, frontend and header snapshots and prior native Auth settings together under rollback authorization. Restore the previous widget hostname assignments and withdraw the isolated assets only once no served app depends on them. Retain control of the hostname until all trust references expire. Verify hashes and original access controls before reopening. Do not clear counters, compatibility-test with V1 accounts or disable protection as a fallback.
 
 References include [Cloudflare Siteverify](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/), [Turnstile CSP](https://developers.cloudflare.com/turnstile/reference/content-security-policy/) and [Supabase CAPTCHA](https://supabase.com/docs/guides/auth/auth-captcha).
+
+## PR 50 · Session ownership after cancelling an OTP
+
+- Reason — A cancelled OTP exchange could suppress the next password session's renewals. Cancelling during the final claims read could also leave a written grant for reload.
+- Modules — `WorkspaceAuthProvider` in `useWorkspaceAuth.tsx` and `publishVerifiedSession` in `data/supabase/client.ts`.
+- Dependencies — The installed Supabase SDK, isolated exchange clients, Web Locks, grant IDs, the remembered and tab-only stores, claims verification and account scope.
+- Before — An unfinished exchange could quarantine a later SDK notification by user ID. Cancellation after the storage write did not retire the grant.
+- After — A single current operation owns OTP publication. Cancellation releases that ownership immediately. Cleanup rechecks the original slot and grant under lock across rotations. Only the isolated client signs out its own rejected exchange.
+- Evidence — Hook regressions cover delayed notifications, both account orderings and logout during renewal. SDK tests rotate both storage modes three times and retry cleanup after replacement. Six alternating local Chrome pairs per layout verified 36 of 36 successor renewals, up from 0 of 36. Reload after cancellation returned to the sign-in form on both layouts. Provider responses and time were simulated.
+- Risks — Total storage denial can prevent durable deletion. Preserve the warning and require independent review and isolated hosted acceptance before activation.
+- Rollback — Revert the scoped ownership correction with its tests as a unit and keep V2 activation on hold. No schema, credential or service changes.
+
+**Security invariant.** A subject identifies an account. Separate sign-ins for that subject have independent grants. An SDK event alone cannot confer publication or revocation rights. Verify the current generation, stored token and server claims before publishing account scope.
+
+**Regression registry.** Hold the isolated publisher's user lookup, cancel, sign in with a password and deliver SIGNED_IN before, during and after cleanup. Verify each rotation reaches claims verification. Separately hold the claims read after the OTP write, cancel and reload. Retrying cleanup against a replacement must leave it intact. See `useWorkspaceAuth.test.ts` and `client.test.ts`.
+
+## PR 50 · Interrupted cancellation
+
+- Reason — The review identified a reload while another tab holds the session lock.
+- Modules — The discard callback in `data/supabase/client.ts` and its SDK regression.
+- Dependencies — Existing slot retirement marker, stable grant ID, Web Locks and the normal storage reader.
+- Before — Cancelling after the write and reloading before lock acquisition restored the cancelled grant in both Chrome layouts.
+- After — Mark only the still-owned grant retired synchronously before queueing physical deletion. Recheck ownership under the lock before deleting anything.
+- Evidence — The installed SDK tests failed before the fix and passed afterwards in remembered and temporary storage. Holding the real lock in another tab across a reload left both mobile and desktop signed out. Three rotations of the replacement grant remained verifiable in each layout.
+- Risks — A browser refusing every durable write can still prevent persistence. Loss of a document can interrupt remote cleanup. Local retirement is not server revocation.
+- Rollback — Revert this follow-up separately and keep activation on hold. Recheck cancellation across a blocked lock before release.
+
+## PR 50 · Overlapping retirements and peer logout
+
+- Reason — A stale marker could hide a newer cancellation. A hydrated peer could outlive an interrupted deletion. Reload could also restore the current browser grant during remote sign-out.
+- Modules — `auth-session-storage.ts`, `client.ts` and installed-SDK tests in `client.test.ts`.
+- Dependencies — Per-grant storage keys, the original Web Lock, guarded storage events, and the isolated SDK client's local-scope sign-out.
+- Before — Forced interleaving exposed the later grant. Browser tests retained the peer workspace in both layouts and restored a session during an outstanding logout.
+- After — Use independent marker keys and check the effective grant again on peer receipt. Retire tagged grants including the covered private slot before the network call. Successful locked deletion removes the matching marker.
+- Evidence — All three regressions failed before the correction. The 154 focused tests passed afterwards. Both Chrome peers returned to guest while the lock was held. Reload during the outstanding logout returned to guest. The replacement session reached 36 of 36 expected renewal checks.
+- Risks — A legacy session without a grant ID still depends on the prior snapshot comparison and completed deletion. A generic marker for such sessions would also block a replacement. Interrupted cleanup can leave a non-secret marker. Denied writes and unconfirmed remote revocation remain separate limits.
+- Rollback — Keep activation on hold and revert the follow-up as a unit in review. Never clear unrelated storage or revoke other sessions.

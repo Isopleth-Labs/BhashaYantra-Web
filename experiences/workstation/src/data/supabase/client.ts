@@ -1,6 +1,6 @@
 import { AuthRefreshDiscardedError, AuthRetryableFetchError, createClient, isAuthSessionMissingError, type Session, type SupabaseClient } from "@supabase/supabase-js";
 
-import { authKey, authSessionStorage, eraseAuthItem, retirementId, setRememberSessionPreference } from "@/data/supabase/auth-session-storage";
+import { authKey, authSessionStorage, eraseAuthItem, retirementId, retirementKey, setRememberSessionPreference } from "@/data/supabase/auth-session-storage";
 import { getRawBrowserStorage, isStorageWritePending } from "@/data/browser-storage";
 import { isLocalMigrationPreview } from "@/application/browser-mode";
 import { validatePublicSupabaseConfig } from "@/domain/accounts/public-cloud-config";
@@ -316,6 +316,17 @@ export function subscribeWorkstationLogout(onLogout: (current: () => boolean, ha
   const local = getRawBrowserStorage("local");
   let notifiedWithoutMarker = false;
   const listener = ({ key, oldValue, newValue }: StorageEvent) => {
+    const slot = authKey(storageKey);
+    if (newValue && key === retirementKey(slot, newValue)) {
+      // A queued deletion can die with its tab. Only a marker for the
+      // still-stored grant may close a peer workspace before deletion.
+      const current = captureSessionRevision();
+      // A completed failed deletion already has its own revision event.
+      const retired = () => current() && local.getItem(key) === newValue && local.getItem(slot + ":retired") !== newValue
+        && readStoredGrantId(local.getItem(slot)) === newValue;
+      if (retired()) onLogout(retired, authSessionStorage.getItem(storageKey) !== null);
+      return;
+    }
     const removed = (newValue === null || newValue === "") && oldValue != null;
     if (key === authKey(storageKey)) {
       notifiedWithoutMarker = false;
@@ -358,6 +369,12 @@ export function subscribeWorkstationLogout(onLogout: (current: () => boolean, ha
   };
 }
 
+function retireStoredGrant(kind: "session" | "local", slot: string, id: string | null) {
+  // Never use a generic legacy marker here. An untagged replacement
+  // could be hidden by it. Keep the locked snapshot comparison for those.
+  if (id) getRawBrowserStorage(kind).setItem(retirementKey(slot, id), id);
+}
+
 // The SDK normally clears the shared slot *after* the remote logout. Bind
 // both the grant being revoked and the eventual deletion to this snapshot.
 export async function signOutCapturedSession(current: () => boolean) {
@@ -369,6 +386,8 @@ export async function signOutCapturedSession(current: () => boolean) {
   const key = authKey(workstationStorageKey);
   const snapshot = store.getItem(key) || null;
   const coveredPrivate = kind === "local" ? getRawBrowserStorage("session").getItem(key) || null : null;
+  retireStoredGrant(kind, key, readStoredGrantId(snapshot));
+  retireStoredGrant("session", key, readStoredGrantId(coveredPrivate));
   const storageKey = `bhashayantra-web-logout-${crypto.randomUUID()}`;
   const privateStorage = new Map<string, string>();
   if (snapshot !== null) privateStorage.set(storageKey, snapshot);
@@ -406,7 +425,8 @@ export async function signOutCapturedSession(current: () => boolean) {
 
 // setSession awaits /user before saving and may remove storage on error. Give
 // this transaction a write-only adapter, so it can never erase another login.
-export async function publishVerifiedSession(session: Session, remember: boolean, current: () => boolean) {
+export async function publishVerifiedSession(session: Session, remember: boolean, current: () => boolean,
+  onStored?: (discard: () => Promise<void>) => void) {
   if (!publicConfig || !workstationStorageKey || !current() || typeof globalThis.navigator?.locks?.request !== "function") {
     throw new Error("Secure session publication unavailable");
   }
@@ -430,6 +450,22 @@ export async function publishVerifiedSession(session: Session, remember: boolean
           const publication = remember || displacesShared ? undefined
             : { revision: getRawBrowserStorage("local").getItem(revisionKey), grantId: id };
           storeGrant(slot, JSON.stringify({ ...next, workstationGrantId: id }), remember);
+          // A cancelled operation can retire only its own write. Recheck the
+          // original slot under the storage lock, even after a token rotation.
+          onStored?.(async () => {
+            const kind = remember ? "local" : "session";
+            const store = getRawBrowserStorage(kind);
+            const ownsGrant = () => readStoredGrantId(store.getItem(authKey(slot))) === id;
+            if (!ownsGrant()) return;
+            // Reload can destroy the queued lock request. Fence reads of this
+            // grant immediately. Only the locked recheck below may erase it.
+            retireStoredGrant(kind, authKey(slot), id);
+            try {
+              await clearWorkstationSessionStorage(ownsGrant, kind);
+            } catch (error) {
+              if (!(error instanceof LogoutSupersededError)) throw error;
+            }
+          });
           setRememberSessionPreference(remember);
           privatePublication = publication;
           return displacesShared ? "logout" : remember ? "session" : false;
