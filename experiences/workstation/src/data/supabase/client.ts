@@ -23,6 +23,9 @@ const workstationStorageKey = publicConfig
 // The shared revision also catches a logout that leaves an already-empty slot.
 const revisionKey = "bhashayantra:web:auth:revision:" + workstationStorageKey;
 const logoutRevisionPrefix = "logout:";
+// Per document only. A private sign-in can finish before an earlier shared
+// logout event reaches this tab. Other tabs still need that event.
+let privatePublication: { revision: string | null; grantId: string } | undefined;
 function commit(write: () => "session" | "logout" | false, afterWrite?: () => void) {
   const update = () => {
     const revision = write();
@@ -206,6 +209,7 @@ export function subscribeWorkstationLogout(onLogout: (current: () => boolean, ha
   const listener = ({ key, newValue }: StorageEvent) => {
     if (key !== revisionKey || !newValue?.startsWith(logoutRevisionPrefix)) return;
     const survivor = authSessionStorage.getItem(storageKey);
+    if (privatePublication?.revision === newValue && readStoredGrantId(survivor) === privatePublication.grantId) return;
     const current = () => local.getItem(revisionKey) === newValue && !authSessionStorage.hasRememberedSession(storageKey)
       && authSessionStorage.getItem(storageKey) === survivor;
     if (current()) onLogout(current, survivor !== null);
@@ -280,10 +284,12 @@ export async function publishVerifiedSession(session: Session, remember: boolean
           const next = JSON.parse(value);
           if (key !== channel || !current() || next.access_token !== session.access_token
             || next.user?.id !== session.user.id) throw new Error("Session changed before publication");
+          const id = crypto.randomUUID();
+          const publication = remember || displacesShared ? undefined
+            : { revision: getRawBrowserStorage("local").getItem(revisionKey), grantId: id };
           setRememberSessionPreference(remember);
-          authSessionStorage.setItem(slot, JSON.stringify({ ...next, workstationGrantId: crypto.randomUUID() }));
-          // The new ID invalidates this tab's snapshot. Leave a queued shared
-          // logout intact when this sign-in changes only private storage.
+          authSessionStorage.setItem(slot, JSON.stringify({ ...next, workstationGrantId: id }));
+          privatePublication = publication;
           return displacesShared ? "logout" : remember ? "session" : false;
         }),
       },

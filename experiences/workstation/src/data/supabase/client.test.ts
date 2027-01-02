@@ -389,6 +389,9 @@ describe("session changes with the installed Supabase SDK", () => {
     }
     const notified = vi.fn<(current: () => boolean) => void>();
     const unsubscribe = peer.subscribeWorkstationLogout(notified);
+    const privateNotice = vi.fn();
+    let unsubscribePrivate: (() => void) | undefined;
+    let third: typeof peer | undefined;
     duringLogout = async () => {
       if (scenario === "rotated") expect((await peer.supabase!.auth.refreshSession()).data.session?.access_token).toBe(rotated.access_token);
       if (scenario === "same-user login") expect((await peer.publishVerifiedSession(successor, true, peer.captureSessionRevision())).error).toBeNull();
@@ -423,17 +426,15 @@ describe("session changes with the installed Supabase SDK", () => {
       if (scenario === "replacement before delivery") authSessionStorage.setItem(key, JSON.stringify(successor));
       if (scenario === "private peer") {
         vi.resetModules();
-        const third = await import("./client");
-        try {
-          await third.supabase!.auth.getSession();
-          expect((await third.publishVerifiedSession(successor, false, third.captureSessionRevision())).error).toBeNull();
-          expect(third.isStoredSession(successor)).toBe(true);
-          expect(peer.isStoredSession(successor)).toBe(false);
-        } finally {
-          await third.supabase!.auth.dispose();
-        }
+        third = await import("./client");
+        unsubscribePrivate = third.subscribeWorkstationLogout(privateNotice);
+        await third.supabase!.auth.getSession();
+        expect((await third.publishVerifiedSession(successor, false, third.captureSessionRevision())).error).toBeNull();
+        expect(third.isStoredSession(successor)).toBe(true);
+        expect(peer.isStoredSession(successor)).toBe(false);
       }
-      for (const event of pending) peerWindow.dispatchEvent(event);
+      for (const event of pending.splice(0)) peerWindow.dispatchEvent(event);
+      expect(privateNotice).not.toHaveBeenCalled();
       if (scenario === "same-user login" || scenario === "replacement before delivery") {
         expect(notified).not.toHaveBeenCalled();
         expect((await peer.supabase!.auth.getSession()).data.session?.access_token).toBe(successor.access_token);
@@ -452,8 +453,16 @@ describe("session changes with the installed Supabase SDK", () => {
         }
         authSessionStorage.setItem(key, JSON.stringify(successor), true);
         expect(current()).toBe(false);
+        if (third) {
+          await origin.clearWorkstationSessionStorage(origin.captureSessionRevision());
+          for (const event of pending) peerWindow.dispatchEvent(event);
+          expect(privateNotice).toHaveBeenCalledTimes(1);
+          expect(privateNotice).toHaveBeenCalledWith(expect.any(Function), true);
+        }
       }
     } finally {
+      unsubscribePrivate?.();
+      await third?.supabase?.auth.dispose();
       unsubscribe();
       await origin.supabase!.auth.dispose();
     }
