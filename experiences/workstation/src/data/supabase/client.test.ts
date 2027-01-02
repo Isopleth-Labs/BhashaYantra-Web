@@ -336,7 +336,8 @@ describe("session changes with the installed Supabase SDK", () => {
 
   it.each(["unchanged", "rotated", "same-user login", "replacement before delivery", "tab-only fallback", "private peer",
     "private logout", "private SDK removal", "empty logout", "revision failure", "early deletion", "removal failure",
-    "hidden private logout", "private fallback without revision"] as const)(
+    "hidden private logout", "private fallback without revision", "covered private grant",
+    "covered private with successor", "covered private replaced"] as const)(
     "delivers guarded logout to a peer tab (%s)", async scenario => {
     const peerWindow = new EventTarget();
     const channels = new Set<BroadcastChannel>();
@@ -413,6 +414,33 @@ describe("session changes with the installed Supabase SDK", () => {
       if (scenario === "same-user login") expect((await peer.publishVerifiedSession(successor, true, peer.captureSessionRevision())).error).toBeNull();
     };
     try {
+      if (scenario.startsWith("covered private")) {
+        await peer.supabase!.auth.getSession();
+        const rawKey = "bhashayantra:web:auth:" + key;
+        const { getRawBrowserStorage } = await import("../browser-storage");
+        const temporary = getRawBrowserStorage("session");
+        temporary.setItem(rawKey, JSON.stringify(surviving));
+        expect(peer.isStoredSession(original)).toBe(true);
+        duringLogout = async () => {
+          if (scenario === "covered private with successor") {
+            expect((await origin.publishVerifiedSession(successor, true, origin.captureSessionRevision())).error).toBeNull();
+          }
+          if (scenario === "covered private replaced") temporary.setItem(rawKey, JSON.stringify(successor));
+        };
+        expect(await peer.signOutCapturedSession(peer.captureSessionRevision())).toEqual({ error: null });
+        const newShared = scenario === "covered private with successor";
+        const newPrivate = scenario === "covered private replaced";
+        expect(shared.has(rawKey)).toBe(newShared);
+        expect(temporary.getItem(rawKey) !== null).toBe(newPrivate);
+        vi.resetModules();
+        vi.stubGlobal("window", Object.assign(peerWindow, { localStorage, sessionStorage: temporary }));
+        const reload = await import("./client");
+        try {
+          const restored = (await reload.supabase!.auth.getSession()).data.session;
+          expect(restored?.access_token).toBe(newShared || newPrivate ? successor.access_token : undefined);
+        } finally { await reload.supabase!.auth.dispose(); }
+        return;
+      }
       if (scenario === "hidden private logout") {
         await peer.supabase!.auth.getSession();
         duringLogout = async () => {

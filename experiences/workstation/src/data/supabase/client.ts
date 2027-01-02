@@ -192,22 +192,37 @@ class LogoutSupersededError extends Error {
   constructor() { super("Session changed during logout"); }
 }
 
-export async function clearWorkstationSessionStorage(current: () => boolean, capturedStore?: "session" | "local") {
+export async function clearWorkstationSessionStorage(
+  current: () => boolean,
+  capturedStore?: "session" | "local",
+  coveredPrivate: string | null = null,
+) {
   const key = workstationStorageKey;
   if (!key) return;
   let removalFailed = false;
-  await commit(() => {
-    if (!current()) throw new LogoutSupersededError();
-    const kind = capturedStore ?? (isTabOnly(key) ? "session" : "local");
-    const store = getRawBrowserStorage(kind);
+  let superseded = false;
+  const remove = (store: Storage) => {
     const persisted = store.getItem(authKey(key)) !== null && !isStorageWritePending(store, authKey(key));
     for (const suffix of ["", "-code-verifier", "-user"]) {
       store.removeItem(authKey(key + suffix));
     }
-    removalFailed = persisted && isStorageWritePending(store, authKey(key));
+    if (persisted && isStorageWritePending(store, authKey(key))) removalFailed = true;
+  };
+  await commit(() => {
+    superseded = !current();
+    const kind = capturedStore ?? (isTabOnly(key) ? "session" : "local");
+    // A remembered grant can mask an older private login in this document.
+    // Retire that exact fallback even if a peer replaced the remembered grant.
+    if (kind === "local" && coveredPrivate !== null) {
+      const temporary = getRawBrowserStorage("session");
+      if (temporary.getItem(authKey(key)) === coveredPrivate) remove(temporary);
+    }
+    if (superseded) return false;
+    remove(getRawBrowserStorage(kind));
     return kind === "session" ? false : "logout";
   });
   if (removalFailed) throw Object.assign(new Error("Credential removal not persisted"), { name: "LogoutStorageError" });
+  if (superseded) throw new LogoutSupersededError();
 }
 
 // The revision write is visible to other tabs only after the guarded clear.
@@ -251,6 +266,7 @@ export async function signOutCapturedSession(current: () => boolean) {
   const store = getRawBrowserStorage(kind);
   const key = authKey(workstationStorageKey);
   const snapshot = store.getItem(key);
+  const coveredPrivate = kind === "local" ? getRawBrowserStorage("session").getItem(key) : null;
   const storageKey = `bhashayantra-web-logout-${crypto.randomUUID()}`;
   const privateStorage = new Map<string, string>();
   if (snapshot !== null) privateStorage.set(storageKey, snapshot);
@@ -279,7 +295,7 @@ export async function signOutCapturedSession(current: () => boolean) {
         if (snapshot === null) return current();
         const stored = store.getItem(key);
         return stored === snapshot || (original !== null && readStoredGrantId(stored) === original);
-      }, kind);
+      }, kind, coveredPrivate);
     } catch (error) {
       if (!(error instanceof LogoutSupersededError)) throw error;
     }
