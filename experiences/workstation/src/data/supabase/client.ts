@@ -31,10 +31,9 @@ function commit(write: () => "session" | "logout" | false, afterWrite?: () => vo
     const revision = write();
     if (revision) {
       const local = getRawBrowserStorage("local");
-      local.setItem(revisionKey, (revision === "logout" ? logoutRevisionPrefix : "") + crypto.randomUUID());
-      // A failed write is shadowed in this tab. Drop the stale marker so the
-      // actual shared credential deletion can independently notify peers.
-      if (revision === "logout" && isStorageWritePending(local, revisionKey)) local.removeItem(revisionKey);
+      const marker = (revision === "logout" ? logoutRevisionPrefix : "") + crypto.randomUUID();
+      // If publication fails, the shared deletion must still notify peers.
+      if (!local.tryPersistItem(revisionKey, marker) && revision === "logout") local.removeItem(revisionKey);
     }
     afterWrite?.();
   };
@@ -169,11 +168,22 @@ async function matchGrant(snapshot: string | null) {
   return (stored: string | null) => stored === snapshot || (id !== null && readStoredGrantId(stored) === id);
 }
 
+function storeGrant(key: string, value: string, remember: boolean) {
+  if (!remember) return authSessionStorage.setItem(key, value, false);
+  // A tab-only shadow of a shared grant would mask a peer's later logout.
+  if (!getRawBrowserStorage("local").tryPersistItem(authKey(key), value)) {
+    throw new AuthRetryableFetchError("Shared session storage unavailable", 503);
+  }
+  getRawBrowserStorage("session").removeItem(authKey(key));
+}
+
 async function saveMainStorage(key: string, value: string) {
   const id = key === workstationStorageKey ? await grantId(authSessionStorage.getItem(key)) : null;
-  return writeMainStorage(key, () => authSessionStorage.setItem(key, id
-    ? JSON.stringify({ ...JSON.parse(value), workstationGrantId: id }) : value,
-    key === workstationStorageKey ? authSessionStorage.hasRememberedSession(key) : undefined), true);
+  return writeMainStorage(key, () => {
+    if (key !== workstationStorageKey) return authSessionStorage.setItem(key, value);
+    const grant = id ? JSON.stringify({ ...JSON.parse(value), workstationGrantId: id }) : value;
+    storeGrant(key, grant, authSessionStorage.hasRememberedSession(key));
+  }, true);
 }
 
 export const supabase: SupabaseClient | null = publicConfig && workstationStorageKey
@@ -335,8 +345,8 @@ export async function publishVerifiedSession(session: Session, remember: boolean
           const id = crypto.randomUUID();
           const publication = remember || displacesShared ? undefined
             : { revision: getRawBrowserStorage("local").getItem(revisionKey), grantId: id };
+          storeGrant(slot, JSON.stringify({ ...next, workstationGrantId: id }), remember);
           setRememberSessionPreference(remember);
-          authSessionStorage.setItem(slot, JSON.stringify({ ...next, workstationGrantId: id }));
           privatePublication = publication;
           return displacesShared ? "logout" : remember ? "session" : false;
         }),

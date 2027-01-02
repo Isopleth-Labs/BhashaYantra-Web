@@ -119,7 +119,15 @@ describe("session changes with the installed Supabase SDK", () => {
     vi.resetModules();
     vi.stubEnv("VITE_SUPABASE_URL", "https://abcdefghijklmnopqrst.supabase.co");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_synthetic_public_fixture");
-    vi.stubGlobal("window", { addEventListener: () => {}, removeEventListener: () => {} });
+    const local = new Map<string, string>();
+    vi.stubGlobal("window", {
+      addEventListener: () => {}, removeEventListener: () => {},
+      localStorage: {
+        getItem: (name: string) => local.get(name) ?? null,
+        setItem: (name: string, value: string) => local.set(name, value),
+        removeItem: (name: string) => local.delete(name),
+      },
+    });
     vi.stubGlobal("document", { visibilityState: "hidden" });
     vi.stubGlobal("BroadcastChannel", class extends EventTarget {
       constructor(private channel: string) { super(); }
@@ -337,7 +345,8 @@ describe("session changes with the installed Supabase SDK", () => {
   it.each(["unchanged", "rotated", "same-user login", "replacement before delivery", "tab-only fallback", "private peer",
     "private logout", "private SDK removal", "empty logout", "revision failure", "early deletion", "removal failure",
     "hidden private logout", "private fallback without revision", "covered private grant",
-    "covered private with successor", "covered private replaced", "covered private rotated", "covered private signed in again"] as const)(
+    "covered private with successor", "covered private replaced", "covered private rotated", "covered private signed in again",
+    "failed shared refresh", "failed shared publication"] as const)(
     "delivers guarded logout to a peer tab (%s)", async scenario => {
     const peerWindow = new EventTarget();
     const channels = new Set<BroadcastChannel>();
@@ -354,9 +363,15 @@ describe("session changes with the installed Supabase SDK", () => {
     });
     const pending: Event[] = [];
     const shared = new Map<string, string>();
+    let rejectCredential = false;
+    let rejectedWrites = 0;
     const localStorage = {
       getItem: (key: string) => shared.get(key) ?? null,
       setItem(key: string, newValue: string) {
+        if (rejectCredential && key.startsWith("bhashayantra:web:auth:sb-") && key.endsWith("-auth-token")) {
+          rejectedWrites++;
+          throw new Error("Storage full");
+        }
         if (["revision failure", "early deletion", "private fallback without revision"].includes(scenario)
           && newValue.startsWith("logout:")) throw new Error("Storage full");
         shared.set(key, newValue);
@@ -414,6 +429,24 @@ describe("session changes with the installed Supabase SDK", () => {
       if (scenario === "same-user login") expect((await peer.publishVerifiedSession(successor, true, peer.captureSessionRevision())).error).toBeNull();
     };
     try {
+      if (scenario.startsWith("failed shared")) {
+        expect((await peer.supabase!.auth.getSession()).data.session?.access_token).toBe(original.access_token);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        rejectCredential = true;
+        const attempt = scenario === "failed shared refresh"
+          ? await peer.supabase!.auth.refreshSession()
+          : await peer.publishVerifiedSession(successor, true, peer.captureSessionRevision());
+        rejectCredential = false;
+        expect(rejectedWrites, attempt.error?.message).toBe(1);
+        expect(origin.isStoredSession(original)).toBe(true);
+        await origin.signOutCapturedSession(origin.captureSessionRevision());
+        for (const event of pending) peerWindow.dispatchEvent(event);
+        expect(notified).toHaveBeenCalledTimes(1);
+        expect(notified).toHaveBeenCalledWith(expect.any(Function), false);
+        expect((await peer.supabase!.auth.getSession()).data.session).toBeNull();
+        expect(attempt.error).toBeTruthy();
+        return;
+      }
       if (scenario.startsWith("covered private")) {
         await peer.supabase!.auth.getSession();
         const rawKey = "bhashayantra:web:auth:" + key;
